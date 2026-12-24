@@ -1,6 +1,11 @@
-"""Command line: `convert FILE` prints Markdown, `mcp` runs the server for Claude."""
+"""Command line.
+
+`convert FILE` prints Markdown, `batch` converts many files for the app window,
+and `mcp` runs the server for AI apps.
+"""
 
 import argparse
+import os
 import sys
 from pathlib import Path
 
@@ -16,6 +21,8 @@ def main(argv: list[str] | None = None) -> int:
     convert = commands.add_parser("convert", help="print a file as Markdown")
     convert.add_argument("file", type=Path)
 
+    commands.add_parser("batch", help="convert the files listed on stdin (used by the app)")
+
     mcp = commands.add_parser("mcp", help="run the MCP server on stdin/stdout")
     mcp.add_argument("--settings", type=Path, required=True)
 
@@ -25,7 +32,14 @@ def main(argv: list[str] | None = None) -> int:
         from .server import create_server
 
         create_server(args.settings).run()
-        return 0
+        # The app that started us is gone. Do not finish work nobody will read.
+        sys.stdout.flush()
+        os._exit(0)
+
+    if args.command == "batch":
+        from .batch import run
+
+        return run()
 
     from .convert import convert_file
 
