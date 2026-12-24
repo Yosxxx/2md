@@ -29,7 +29,7 @@ def test_every_word_must_match(docs):
 
 
 def test_skips_hidden_folders_links_and_repeats(docs, tmp_path):
-    for name in [".git", "node_modules"]:
+    for name in [".git", "node_modules", "AppData"]:
         (docs / name).mkdir()
         (docs / name / "hidden.txt").write_text("x")
     if os.name == "nt":
@@ -50,3 +50,30 @@ def test_long_lists_and_slow_searches_say_so(docs, monkeypatch):
     assert len(names(text)) == 50 and "60 documents match" in text
     monkeypatch.setattr(search, "MAX_SECONDS", -1)
     assert "took too long" in find_files([docs])
+
+
+def test_wildcards(docs):
+    assert names(find_files([docs], "*.pdf")) == ["report.pdf"]
+    assert names(find_files([docs], "REP*")) == ["report.pdf"]
+
+
+def test_odd_dates_and_names_do_not_break_the_list(docs):
+    for name, seconds in [("old", -11_000_000_000), ("future", 200_000_000_000)]:
+        (docs / f"{name}.txt").write_text("x")
+        os.utime(docs / f"{name}.txt", (seconds, seconds))
+    (docs / "half \ud83d emoji.txt").write_text("x")
+    text = find_files([docs])
+    assert len(names(text)) == 7
+    text.encode("utf-8")
+
+
+def test_missing_folders_and_long_paths(docs):
+    folder = docs
+    while len(str(folder)) < 300:
+        folder = folder / ("long folder name " * 3).strip()
+    os.makedirs("\\\\?\\" + str(folder))
+    with open("\\\\?\\" + str(folder / "deep.txt"), "w") as file:
+        file.write("x")
+    text = find_files([docs, docs / "gone"], "deep")
+    assert str(folder / "deep.txt") in text
+    assert "could not be opened" in text and "gone" in text

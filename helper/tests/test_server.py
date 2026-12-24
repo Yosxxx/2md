@@ -98,3 +98,33 @@ def test_long_documents_come_in_parts(client, docs):
 
     failed, message = client.convert(path=str(docs / "long.txt"), offset=len(text))
     assert failed and "offset must be between" in message
+
+
+def test_a_changed_file_is_not_mixed(client, docs):
+    (docs / "long.txt").write_text("old " * 30_000)
+    client.convert(path=str(docs / "long.txt"))
+    (docs / "long.txt").write_text("new " * 30_001)
+    failed, message = client.convert(path=str(docs / "long.txt"), offset=PART_SIZE)
+    assert failed and "has changed" in message
+    assert client.convert(path=str(docs / "long.txt"))[1].startswith("new ")
+
+
+def test_a_slow_file_does_not_block_others(client, docs):
+    import openpyxl
+
+    book = openpyxl.Workbook(write_only=True)
+    sheet = book.create_sheet()
+    for n in range(60_000):
+        sheet.append([n, "some text here", n / 7, "more", "and more"])
+    book.save(docs / "slow.xlsx")
+    ask = lambda id, name: client.send({"id": id, "method": "tools/call", "params": {
+        "name": "convert_to_markdown", "arguments": {"path": str(docs / name)}}})
+    ask(100, "slow.xlsx")
+    ask(101, "letter.docx")
+    assert json.loads(client.process.stdout.readline())["id"] == 101
+    assert json.loads(client.process.stdout.readline())["id"] == 100
+
+
+def test_tools_say_they_only_read(client):
+    for tool in client.request("tools/list", {})["result"]["tools"]:
+        assert tool["annotations"]["readOnlyHint"] is True

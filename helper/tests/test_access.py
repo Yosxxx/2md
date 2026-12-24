@@ -23,7 +23,7 @@ def test_allows_files_inside_and_blocks_files_outside(docs, tmp_path):
 
 
 def test_no_folders_means_no_access(docs):
-    with pytest.raises(HelperError, match="No folders are allowed"):
+    with pytest.raises(HelperError, match="outside the folders"):
         check_allowed(docs / "report.pdf", [])
 
 
@@ -43,7 +43,7 @@ def test_network_paths_are_refused_without_contacting_them(docs, monkeypatch):
     looked_up = []
     real = os.path.realpath
     monkeypatch.setattr(os.path, "realpath", lambda p, **k: looked_up.append(str(p)) or real(p, **k))
-    for path in [r"\\server\share\a.pdf", r"\\?\UNC\server\share\a.pdf", r"\\.\pipe\x"]:
+    for path in [r"\\server\share\a.pdf", r"\\?\UNC\server\share\a.pdf", r"\\.\pipe\x", "NUL"]:
         with pytest.raises(HelperError):
             check_allowed(Path(path), [docs])
     assert not [p for p in looked_up if p.startswith("\\\\")]
@@ -67,7 +67,7 @@ def test_only_local_files_are_accepted(docs):
 def test_settings_file_problems(tmp_path, docs):
     path = tmp_path / "s.json"
     assert load_allowed_folders(path) == []
-    path.write_text('\ufeff{"allowedFolders": ["relative", 5, "' + str(docs).replace("\\", "\\\\") + '"]}', encoding="utf-8")
+    path.write_text('\ufeff{"allowedFolders": ["relative", "/", "\\\\", 5, "' + str(docs).replace("\\", "\\\\") + '"]}', encoding="utf-8")
     assert load_allowed_folders(path) == [docs]
     path.write_text("{oops")
     with pytest.raises(HelperError, match="could not be read"):
