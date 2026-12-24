@@ -1,29 +1,45 @@
 /** The commands in src-tauri/src/lib.rs. */
-import { invoke } from "@tauri-apps/api/core";
+import { Channel, invoke } from "@tauri-apps/api/core";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 
-export type Target = {
+export type Progress =
+  | { type: "found"; files: { id: number; path: string }[] }
+  | { type: "started"; id: number }
+  | { type: "done"; id: number; preview: string }
+  | { type: "failed"; id: number; message: string };
+
+export type AiApp = {
   id: string;
   name: string;
-  kind: "desktop" | "code";
   status: "connected" | "outdated" | "notConnected" | "unreadable";
+  problem: string | null;
+  nextStep: string;
 };
 
 export type Settings = { allowedFolders: string[] };
 
 export const api = {
-  chooseFile: () => invoke<string | null>("choose_file"),
-  /** Resolves to null when the user cancelled. */
-  convertFile: (path: string) => invoke<string | null>("convert_file", { path }),
+  chooseFiles: () => invoke<string[]>("choose_files"),
+  /** Files and folders. Resolves to false when the user cancelled. */
+  convertFiles: (paths: string[], onProgress: (progress: Progress) => void) =>
+    invoke<boolean>("convert_files", { paths, progress: new Channel<Progress>(onProgress) }),
   cancelConvert: () => invoke<void>("cancel_convert"),
+  getText: (id: number) => invoke<string>("get_text", { id }),
+  discardResults: (ids: number[]) => invoke<void>("discard_results", { ids }),
   /** Resolves to false when the dialog was closed without saving. */
-  saveMarkdown: (source: string, text: string) => invoke<boolean>("save_markdown", { source, text }),
+  saveOne: (id: number) => invoke<boolean>("save_one", { id }),
+  /** Resolves to the folder, or null when the dialog was closed. */
+  saveAll: (ids: number[]) => invoke<string | null>("save_all", { ids }),
+
   getSettings: () => invoke<Settings>("get_settings"),
+  resetSettings: () => invoke<Settings>("reset_settings"),
   addFolder: () => invoke<Settings>("add_folder"),
   removeFolder: (folder: string) => invoke<Settings>("remove_folder", { folder }),
-  claudeTargets: () => invoke<Target[]>("claude_targets"),
-  connectClaude: (id: string) => invoke<Target[]>("connect_claude", { id }),
-  disconnectClaude: (id: string) => invoke<Target[]>("disconnect_claude", { id }),
+
+  aiApps: () => invoke<AiApp[]>("ai_apps"),
+  connectApp: (id: string) => invoke<AiApp[]>("connect_app", { id }),
+  disconnectApp: (id: string) => invoke<AiApp[]>("disconnect_app", { id }),
+  manualSetup: () => invoke<string>("manual_setup"),
 };
 
 /** Calls back when files are dragged over or dropped on the window. Returns a stop function. */
@@ -36,3 +52,6 @@ export function onFileDrop(handlers: { hover: (over: boolean) => void; drop: (pa
 }
 
 export const fileName = (path: string) => path.split(/[\\/]/).pop() || path;
+
+/** The ending of a file name, when it looks like a file type. */
+export const fileType = (path: string) => fileName(path).match(/[^.]\.([a-z0-9]{1,5})$/i)?.[1].toLowerCase();

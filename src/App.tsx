@@ -1,52 +1,75 @@
+import { FilesIcon, PlugIcon, type LucideIcon } from "lucide-react";
 import { useEffect, useState } from "react";
-import { toast } from "sonner";
-import { ClaudeTab } from "@/components/claude-tab";
-import { ConvertTab } from "@/components/convert-tab";
+import { AppsPage } from "@/components/apps-page";
+import { FilesPage } from "@/components/files-page";
 import { Toaster } from "@/components/ui/sonner";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { onFileDrop } from "@/lib/api";
-import { useConverter } from "@/lib/use-converter";
+import { useFiles } from "@/lib/use-files";
+import { cn } from "@/lib/utils";
+
+type Page = "files" | "apps";
+
+const pages: { id: Page; name: string; icon: LucideIcon }[] = [
+  { id: "files", name: "Files", icon: FilesIcon },
+  { id: "apps", name: "Connect AI", icon: PlugIcon },
+];
 
 export function App() {
-  const [tab, setTab] = useState("convert");
+  const [page, setPage] = useState<Page>("files");
   const [dragging, setDragging] = useState(false);
-  const converter = useConverter();
-  const { convert } = converter;
+  const files = useFiles();
+  const { add, setOpen } = files;
 
   useEffect(
     () =>
       onFileDrop({
         hover: setDragging,
         drop: (paths) => {
-          if (paths.length > 1) toast.info("One file at a time. Opening the first one.");
-          setTab("convert");
-          void convert(paths[0]);
+          setPage("files");
+          setOpen(undefined);
+          void add(paths);
         },
       }),
-    [convert],
+    [add, setOpen],
   );
 
   return (
-    <>
-      <Tabs value={tab} onValueChange={setTab} className="h-screen gap-0">
-        <header className="flex justify-center border-b py-3">
-          <TabsList>
-            <TabsTrigger value="convert" className="px-4">
-              Convert a file
-            </TabsTrigger>
-            <TabsTrigger value="claude" className="px-4">
-              Use with Claude
-            </TabsTrigger>
-          </TabsList>
-        </header>
-        <TabsContent value="convert" className="min-h-0">
-          <ConvertTab converter={converter} dragging={dragging} />
-        </TabsContent>
-        <TabsContent value="claude" className="min-h-0 overflow-y-auto">
-          <ClaudeTab />
-        </TabsContent>
-      </Tabs>
-      <Toaster position="bottom-center" />
-    </>
+    <div className="flex h-screen select-none">
+      <nav aria-label="Pages" className="flex w-44 shrink-0 flex-col gap-1 overflow-y-auto border-r bg-sidebar p-3">
+        {pages.map(({ id, name, icon: Icon }) => (
+          <button
+            key={id}
+            type="button"
+            aria-current={page === id ? "page" : undefined}
+            onClick={() => {
+              setPage(id);
+              if (id === "files") setOpen(undefined);
+            }}
+            className={cn(
+              "flex items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm font-medium text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50",
+              page === id && "bg-muted text-foreground",
+            )}
+          >
+            <Icon className="size-4 shrink-0" />
+            {name}
+          </button>
+        ))}
+      </nav>
+
+      {/* Both stay in place while hidden, so nothing is lost when switching. */}
+      <main hidden={page !== "files"} className="min-w-0 flex-1">
+        <FilesPage files={files} />
+      </main>
+      <main hidden={page !== "apps"} className="min-w-0 flex-1 overflow-y-auto">
+        <AppsPage />
+      </main>
+
+      {dragging && (
+        <div className="pointer-events-none fixed inset-3 z-50 grid place-items-center rounded-xl border-2 border-dashed border-primary bg-background/90 text-2xl font-semibold tracking-tight">
+          Drop to convert
+        </div>
+      )}
+      <Toaster position="bottom-right" />
+    </div>
   );
 }
