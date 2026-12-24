@@ -33,7 +33,7 @@ def test_empty_folder_and_missing_files_get_a_clear_message(docs):
     (docs / "song.MP3").write_bytes(b"ID3")
     for path, words in [
         (docs / "song.MP3", "Audio and video files are not supported"),
-        (docs / "empty.txt", "No text found"),
+        (docs / "empty.txt", "is empty"),
         (docs, "is a folder"),
         (docs / "nope.pdf", "File not found"),
     ]:
@@ -52,3 +52,46 @@ def test_command_line_prints_utf8(docs):
     bad = run(docs / "nope.pdf")
     assert (bad.returncode, bad.stdout) == (2, b"")
     assert "File not found" in bad.stderr.decode("utf-8")
+
+
+def test_excel_keeps_values_exact_and_skips_empty_cells(docs):
+    import datetime
+
+    import openpyxl
+
+    book = openpyxl.Workbook()
+    sheet = book.active
+    sheet.title = "Numbers"
+    sheet.append(["Name", None, "Value", "When"])
+    sheet.append(["a|b", None, 0.123456789012, datetime.datetime(2026, 12, 25)])
+    sheet.append([None, None, None, None])
+    sheet.append(["two\nlines", None, 3.0, datetime.datetime(2026, 1, 2, 3, 4, 5)])
+    book.create_sheet("Empty")
+    book.save(docs / "exact.xlsx")
+    assert convert_file(docs / "exact.xlsx") == (
+        "## Numbers\n"
+        "| Name | Value | When |\n"
+        "| --- | --- | --- |\n"
+        "| a\\|b | 0.123456789012 | 2026-12-25 |\n"
+        "| two lines | 3 | 2026-01-02 03:04:05 |"
+    )
+
+
+def test_half_an_emoji_does_not_break_the_output(docs):
+    (docs / "odd.ipynb").write_text(
+        '{"cells": [{"cell_type": "markdown", "metadata": {}, "source": ["half \\ud83d emoji"]}],'
+        ' "metadata": {}, "nbformat": 4, "nbformat_minor": 5}'
+    )
+    assert "half ? emoji" in convert_file(docs / "odd.ipynb")
+
+
+def test_very_long_paths(docs):
+    import os
+
+    folder = docs
+    while len(str(folder)) < 300:
+        folder = folder / ("long folder name " * 3).strip()
+    os.makedirs("\\\\?\\" + str(folder))
+    with open("\\\\?\\" + str(folder / "deep.txt"), "w") as file:
+        file.write("found me")
+    assert convert_file(folder / "deep.txt") == "found me"
