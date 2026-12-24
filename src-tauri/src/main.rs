@@ -2,10 +2,8 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 fn main() {
-    // The uninstaller runs this, so Claude is not left pointing at a missing program.
-    if std::env::args().any(|arg| arg == "--disconnect-all") {
-        doc2md_lib::disconnect_all();
-        return;
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if !doc2md_lib::run_setup_step(&args) {
+        doc2md_lib::run()
     }
-    doc2md_lib::run()
 }

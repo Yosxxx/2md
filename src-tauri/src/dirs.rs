@@ -1,7 +1,7 @@
 //! The folders this app reads and writes.
 //!
 //! Setting DOC2MD_HOME points all of them at another folder, so tests never touch
-//! the real Claude settings.
+//! the real settings of any AI app.
 
 use std::path::PathBuf;
 
@@ -31,12 +31,16 @@ pub fn local() -> Option<PathBuf> {
     }
 }
 
-/// Claude Code's folder, when it is not the default one in the user's profile.
-pub fn claude_code_config() -> Option<PathBuf> {
+/// Some AI apps let people move their folder with an environment variable.
+pub fn app_home(variable: &str, default: &str) -> Option<PathBuf> {
     match test_home() {
-        Some(home) => Some(home.join(".claude")),
-        None => from_env("CLAUDE_CONFIG_DIR"),
+        Some(home) => Some(home.join(default)),
+        None => from_env(variable).or_else(|| Some(home()?.join(default))),
     }
+}
+
+pub fn has_own_folder(variable: &str) -> bool {
+    test_home().is_some() || from_env(variable).is_some()
 }
 
 /// In the profile and not in AppData: Windows shows packaged apps such as Claude
