@@ -1,9 +1,11 @@
 # Doc2MD
 
-Turn documents into Markdown, for you and for Claude.
+Turn documents into Markdown, for you and for your AI apps.
 
-- **In the window:** drop in a PDF, Word, Excel or PowerPoint file, then copy or save the Markdown.
-- **In Claude:** choose which folders Claude may read, click Connect, and ask Claude to find or read a file.
+- **In the window:** drop in files or a whole folder, look at the result, then copy or save the Markdown.
+- **In AI apps:** choose which folders they may read, click Connect, and ask your AI to find or read a file.
+  Works with Claude Desktop, Claude Code, Codex, Antigravity, VS Code (GitHub Copilot) and Cursor. Other
+  apps that support MCP can use the manual setup shown in the window.
 
 Doc2MD is a working name. The converting is done by Microsoft's
 [MarkItDown](https://github.com/microsoft/markitdown). This project is not made by or connected to
@@ -14,24 +16,24 @@ Microsoft or Anthropic.
 | Folder | What it does |
 | --- | --- |
 | `src/` | The window (React, Tailwind, shadcn/ui) |
-| `src-tauri/` | The app around it (Rust): files, settings, connecting to Claude, installer |
+| `src-tauri/` | The app around it (Rust): files, settings, connecting AI apps, installer |
 | `helper/` | A small Python program with MarkItDown and the MCP server |
 
-The installer contains the helper as a ready-made program, so people do not need Python. Claude
-starts it by itself, so the window does not have to be open.
+The installer contains the helper as a ready-made program, so people do not need Python. AI apps
+start it by themselves, so the window does not have to be open.
 
-## What Claude gets
+## What AI apps get
 
 Two tools, on the MCP server `doc2md-desktop`:
 
 - `find_files` lists documents in the allowed folders, newest first.
 - `convert_to_markdown` returns one document as Markdown. Long documents come in parts.
 
-## What Claude can read
+## What they can read
 
 - Only files in the folders you add in the app, and the folders inside them. None by default.
 - Only files on this computer. Web links are refused.
-- The text of a file Claude reads is sent to Claude. Files you convert in the window are not sent anywhere.
+- The text an AI app reads is sent to that app. Files you convert in the window are not sent anywhere.
 
 Scans, images, audio and video are not supported yet.
 
@@ -56,10 +58,10 @@ cargo test --manifest-path src-tauri\Cargo.toml
 ```
 
 Set the environment variable `DOC2MD_HOME` to an empty folder to run the app without touching your
-real Claude settings.
+real settings of any AI app.
 
 ## Files it keeps
 
-- `%USERPROFILE%\.doc2md\settings.json`: the folders Claude may read.
-- `claude_desktop_config.json.bak-doc2md`: a copy of Claude's settings from just before the last change,
-  next to the original.
+- `%USERPROFILE%\.doc2md\settings.json`: the folders AI apps may read.
+- `*.bak-doc2md` next to the settings of each connected app: a copy from just before the last change.
+  Uninstalling removes these.
