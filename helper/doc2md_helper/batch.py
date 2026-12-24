@@ -18,6 +18,7 @@ import sys
 import threading
 import time
 from pathlib import Path
+from typing import BinaryIO
 
 from .convert import convert_file
 from .errors import HelperError
@@ -25,12 +26,6 @@ from .search import walk_documents
 
 MAX_FILES = 1000
 MAX_SECONDS = 20
-
-
-def _send(message: dict) -> None:
-    # ASCII only, so no line separator inside a document can split the line.
-    sys.stdout.buffer.write(json.dumps(message).encode("ascii") + b"\n")
-    sys.stdout.buffer.flush()
 
 
 def _stop_when_the_app_is_gone() -> None:
@@ -63,21 +58,26 @@ def expand(paths: list[str]) -> list[str]:
     return list(files.values())
 
 
-def run() -> int:
+def run(output: BinaryIO) -> int:
+    def send(message: dict) -> None:
+        # ASCII only, so no line separator inside a document can split the line.
+        output.write(json.dumps(message).encode("ascii") + b"\n")
+        output.flush()
+
     paths = json.loads(sys.stdin.buffer.readline())
     threading.Thread(target=_stop_when_the_app_is_gone, daemon=True).start()
 
     try:
         files = expand(paths)
     except HelperError as exc:
-        _send({"problem": str(exc)})
+        send({"problem": str(exc)})
         return 2
 
-    _send({"files": files})
+    send({"files": files})
     for index, file in enumerate(files):
-        _send({"index": index})
+        send({"index": index})
         try:
-            _send({"index": index, "text": convert_file(Path(file))})
+            send({"index": index, "text": convert_file(Path(file))})
         except HelperError as exc:
-            _send({"index": index, "error": str(exc)})
+            send({"index": index, "error": str(exc)})
     return 0

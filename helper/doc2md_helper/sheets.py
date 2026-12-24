@@ -1,9 +1,14 @@
-"""Excel files, written straight to Markdown tables.
+"""Excel and CSV files, written straight to Markdown tables.
 
-MarkItDown goes through HTML, which takes minutes for large sheets, rounds numbers and
-fills empty cells with "NaN". This gives the same layout: a heading and a table per sheet.
+MarkItDown reads Excel with pandas and goes through HTML. That takes minutes for large
+sheets and changes values: 0812 becomes 812, long numbers are rounded, "NA" becomes NaN.
+It also only splits CSV files at commas. The layout here is the same as MarkItDown's:
+a heading and a table for each sheet.
 """
 
+import csv
+import io
+from collections import Counter
 from collections.abc import Iterable, Iterator
 from datetime import date, datetime, time
 from typing import Any, BinaryIO
@@ -53,10 +58,22 @@ def _xlsx(stream: BinaryIO) -> Iterator[tuple[str, Iterable]]:
 
 
 def _xls(stream: BinaryIO) -> Iterator[tuple[str, Iterable]]:
-    import pandas
+    import xlrd
 
-    for name, sheet in pandas.read_excel(stream, sheet_name=None, header=None, engine="xlrd").items():
-        yield str(name), sheet.astype(object).itertuples(index=False, name=None)
+    def value(cell, datemode: int) -> Any:
+        if cell.ctype == xlrd.XL_CELL_DATE:
+            return xlrd.xldate_as_datetime(cell.value, datemode)
+        if cell.ctype == xlrd.XL_CELL_BOOLEAN:
+            return bool(cell.value)
+        if cell.ctype == xlrd.XL_CELL_ERROR:
+            return xlrd.error_text_from_code.get(cell.value, "#ERROR")
+        return cell.value
+
+    # Without a logfile, xlrd prints its warnings between the results.
+    book = xlrd.open_workbook(file_contents=stream.read(), logfile=io.StringIO())
+    for sheet in book.sheets():
+        rows = (sheet.row(number) for number in range(sheet.nrows))
+        yield sheet.name, ([value(cell, book.datemode) for cell in row] for row in rows)
 
 
 class SheetConverter(DocumentConverter):
@@ -74,3 +91,27 @@ class SheetConverter(DocumentConverter):
             if table:
                 parts.append(f"## {name}\n{table}")
         return DocumentConverterResult(markdown="\n\n".join(parts))
+
+
+def _delimiter(text: str) -> str:
+    """The separator that splits the first lines into the most even columns."""
+    sample = text[:20_000].splitlines()[:50]
+
+    def score(delimiter: str) -> tuple[float, int]:
+        widths = [len(row) for row in csv.reader(sample, delimiter=delimiter) if row]
+        if not widths or widths[0] < 2:
+            return (0, 0)
+        return (Counter(widths)[widths[0]] / len(widths), widths[0])
+
+    # max keeps the first of equals, so a comma wins a tie.
+    return max(",;\t|", key=score)
+
+
+class CsvConverter(DocumentConverter):
+    def accepts(self, file_stream: BinaryIO, stream_info: StreamInfo, **kwargs: Any) -> bool:
+        return (stream_info.extension or "").lower() in (".csv", ".tsv")
+
+    def convert(self, file_stream: BinaryIO, stream_info: StreamInfo, **kwargs: Any) -> DocumentConverterResult:
+        text = file_stream.read().decode(stream_info.charset or "utf-8").lstrip("\ufeff")
+        rows = csv.reader(io.StringIO(text, newline=""), delimiter=_delimiter(text))
+        return DocumentConverterResult(markdown=_table(rows))

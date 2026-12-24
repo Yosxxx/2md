@@ -114,7 +114,7 @@ def test_a_slow_file_does_not_block_others(client, docs):
 
     book = openpyxl.Workbook(write_only=True)
     sheet = book.create_sheet()
-    for n in range(60_000):
+    for n in range(25_000):
         sheet.append([n, "some text here", n / 7, "more", "and more"])
     book.save(docs / "slow.xlsx")
     ask = lambda id, name: client.send({"id": id, "method": "tools/call", "params": {

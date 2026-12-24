@@ -5,12 +5,22 @@ and `mcp` runs the server for AI apps.
 """
 
 import argparse
+import io
+import logging
 import os
 import sys
 from pathlib import Path
 
 from . import __version__
 from .errors import HelperError
+
+
+def _only_our_output() -> io.BufferedIOBase:
+    """Keep what libraries print and log away from the results."""
+    output = sys.stdout.buffer
+    sys.stdout = io.StringIO()
+    logging.disable()
+    return output
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -36,10 +46,11 @@ def main(argv: list[str] | None = None) -> int:
         sys.stdout.flush()
         os._exit(0)
 
+    output = _only_our_output()
     if args.command == "batch":
         from .batch import run
 
-        return run()
+        return run(output)
 
     from .convert import convert_file
 
@@ -49,7 +60,8 @@ def main(argv: list[str] | None = None) -> int:
         sys.stderr.buffer.write(str(exc).encode("utf-8"))
         return 2
     # Bytes, because the Windows console encoding cannot hold every character.
-    sys.stdout.buffer.write(text.encode("utf-8"))
+    output.write(text.encode("utf-8"))
+    output.flush()
     return 0
 
 

@@ -13,7 +13,7 @@ from .paths import to_display, to_system
 
 DOCUMENTS = {
     ".pdf", ".docx", ".xlsx", ".xls", ".pptx", ".msg", ".epub", ".html", ".htm",
-    ".csv", ".json", ".xml", ".txt", ".md", ".ipynb", ".zip",
+    ".csv", ".tsv", ".json", ".xml", ".txt", ".md", ".ipynb", ".zip",
 }  # fmt: skip
 # Files that programs keep for themselves. They would crowd out real documents.
 SKIPPED = {"appdata", "node_modules", "__pycache__"}
