@@ -1,0 +1,25 @@
+[package]
+name = "doc2md"
+version = "0.1.0"
+description = "Turn documents into Markdown, for you and for Claude"
+edition = "2021"
+
+[lib]
+name = "doc2md_lib"
+crate-type = ["rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+dunce = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
+tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"
+tauri-plugin-single-instance = "2"
+tokio = { version = "1", features = ["macros", "process", "sync", "time"] }
+which = "8"
+
+[dev-dependencies]
+tempfile = "3"
