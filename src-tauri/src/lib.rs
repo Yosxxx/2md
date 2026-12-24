@@ -1,16 +1,20 @@
-mod claude;
+mod ai_apps;
 mod dirs;
 mod files;
 mod helper;
+mod results;
 mod settings;
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
+use serde::Serialize;
+use tauri::ipc::Channel;
 use tauri::{AppHandle, Manager, State};
 use tauri_plugin_dialog::DialogExt;
 
-use claude::Target;
-use helper::Cancel;
+use ai_apps::{AiApp, Server};
+use helper::{Cancel, Event};
+use results::{Document, Results};
 use settings::Settings;
 
 fn settings_file() -> Result<PathBuf, String> {
@@ -26,19 +30,74 @@ async fn blocking<T: Send + 'static>(
         .map_err(|err| err.to_string())?
 }
 
-#[tauri::command]
-async fn choose_file(app: AppHandle) -> Option<String> {
-    let file = app.dialog().file().blocking_pick_file()?;
-    Some(file.into_path().ok()?.to_string_lossy().into_owned())
+/// Enough text for the small picture of a page on each file.
+const PREVIEW_LENGTH: usize = 700;
+
+/// Progress of a batch, as the window sees it.
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase", tag = "type")]
+enum Progress {
+    Found { files: Vec<FoundFile> },
+    Started { id: u32 },
+    Done { id: u32, preview: String },
+    Failed { id: u32, message: String },
+}
+
+#[derive(Clone, Serialize)]
+struct FoundFile {
+    id: u32,
+    path: String,
 }
 
 #[tauri::command]
-async fn convert_file(
-    app: AppHandle,
+async fn choose_files(app: AppHandle) -> Vec<String> {
+    app.dialog()
+        .file()
+        .blocking_pick_files()
+        .into_iter()
+        .flatten()
+        .filter_map(|file| file.into_path().ok())
+        .map(|path| path.to_string_lossy().into_owned())
+        .collect()
+}
+
+/// Returns false when the user cancelled.
+#[tauri::command]
+async fn convert_files(
     cancel: State<'_, Cancel>,
-    path: String,
-) -> Result<Option<String>, String> {
-    helper::convert(&helper::path(&app)?, &path, &cancel).await
+    results: State<'_, Results>,
+    paths: Vec<String>,
+    progress: Channel<Progress>,
+) -> Result<bool, String> {
+    let mut first = 0;
+    let mut sources = Vec::new();
+    let id = |first: u32, index: usize| first + index as u32;
+
+    helper::convert(&helper::path()?, paths, &cancel, |event| {
+        let update = match event {
+            Event::Found(files) => {
+                first = results.reserve(files.len());
+                sources = files;
+                let files = sources.iter().enumerate();
+                Progress::Found {
+                    files: files
+                        .map(|(index, path)| FoundFile { id: id(first, index), path: path.clone() })
+                        .collect(),
+                }
+            }
+            Event::Started(index) => Progress::Started { id: id(first, index) },
+            Event::Done(index, text) => {
+                let preview = text.chars().take(PREVIEW_LENGTH).collect();
+                let source = sources[index].clone();
+                results.put(id(first, index), Document { source, text });
+                Progress::Done { id: id(first, index), preview }
+            }
+            Event::Failed(index, message) => Progress::Failed { id: id(first, index), message },
+        };
+        // Sending only fails when the window is closing.
+        let _ = progress.send(update);
+    })
+    .await
 }
 
 #[tauri::command]
@@ -46,22 +105,53 @@ fn cancel_convert(cancel: State<'_, Cancel>) {
     cancel.0.notify_waiters();
 }
 
+#[tauri::command]
+async fn get_text(results: State<'_, Results>, id: u32) -> Result<String, String> {
+    results.with(id, |document| document.text.clone())
+}
+
+#[tauri::command]
+fn discard_results(results: State<'_, Results>, ids: Vec<u32>) {
+    results.discard(&ids);
+}
+
 /// Returns false when the user closes the dialog without saving.
 #[tauri::command]
-async fn save_markdown(app: AppHandle, source: String, text: String) -> Result<bool, String> {
-    let stem = Path::new(&source).file_stem().unwrap_or_default().to_string_lossy();
+async fn save_one(app: AppHandle, results: State<'_, Results>, id: u32) -> Result<bool, String> {
+    let name = results.with(id, |document| results::markdown_name(&document.source))?;
     let chosen = app
         .dialog()
         .file()
-        .set_file_name(format!("{stem}.md"))
+        .set_file_name(name)
         .add_filter("Markdown", &["md"])
         .blocking_save_file();
     let Some(file) = chosen else {
         return Ok(false);
     };
     let path = file.into_path().map_err(|err| err.to_string())?;
-    std::fs::write(&path, text).map_err(|err| format!("Could not save the file: {err}"))?;
+    results
+        .with(id, |document| std::fs::write(&path, &document.text))?
+        .map_err(|err| format!("Could not save the file: {err}"))?;
     Ok(true)
+}
+
+/// Returns the folder, or nothing when the user closes the dialog.
+#[tauri::command]
+async fn save_all(
+    app: AppHandle,
+    results: State<'_, Results>,
+    ids: Vec<u32>,
+) -> Result<Option<String>, String> {
+    let Some(folder) = app.dialog().file().blocking_pick_folder() else {
+        return Ok(None);
+    };
+    let folder = folder.into_path().map_err(|err| err.to_string())?;
+    for id in ids {
+        results.with(id, |document| {
+            results::save_new(&folder, &document.source, &document.text)
+        })??;
+    }
+    Ok(Some(folder.to_string_lossy().into_owned()))
 }
 
 #[tauri::command]
@@ -87,33 +177,56 @@ async fn remove_folder(folder: String) -> Result<Settings, String> {
 }
 
 #[tauri::command]
-async fn claude_targets(app: AppHandle) -> Result<Vec<Target>, String> {
-    let helper = helper::path(&app)?;
-    blocking(move || Ok(claude::targets(&helper))).await
+async fn reset_settings() -> Result<Settings, String> {
+    blocking(|| settings::reset(&settings_file()?)).await
+}
+
+fn server() -> Result<Server, String> {
+    Ok(Server { helper: helper::path()?, settings: settings_file()? })
 }
 
 #[tauri::command]
-async fn connect_claude(app: AppHandle, id: String) -> Result<Vec<Target>, String> {
-    let helper = helper::path(&app)?;
+async fn ai_apps() -> Result<Vec<AiApp>, String> {
+    blocking(|| Ok(ai_apps::list(&server()?))).await
+}
+
+#[tauri::command]
+async fn connect_app(id: String) -> Result<Vec<AiApp>, String> {
     blocking(move || {
-        claude::connect(&id, &helper, &settings_file()?)?;
-        Ok(claude::targets(&helper))
+        let server = server()?;
+        ai_apps::connect(&id, &server)?;
+        Ok(ai_apps::list(&server))
     })
     .await
 }
 
 #[tauri::command]
-async fn disconnect_claude(app: AppHandle, id: String) -> Result<Vec<Target>, String> {
-    let helper = helper::path(&app)?;
+async fn disconnect_app(id: String) -> Result<Vec<AiApp>, String> {
     blocking(move || {
-        claude::disconnect(&id)?;
-        Ok(claude::targets(&helper))
+        ai_apps::disconnect(&id)?;
+        Ok(ai_apps::list(&server()?))
     })
     .await
 }
 
-pub fn disconnect_all() {
-    claude::disconnect_all();
+#[tauri::command]
+fn manual_setup() -> Result<String, String> {
+    Ok(server()?.manual_setup())
+}
+
+/// For the installer: these run without opening a window.
+pub fn run_setup_step(args: &[String]) -> bool {
+    let has = |name: &str| args.iter().any(|arg| arg == name);
+    if has("--disconnect-all") {
+        ai_apps::disconnect_all(has("--forget"));
+    } else if has("--reconnect") {
+        if let Ok(server) = server() {
+            ai_apps::reconnect(&server);
+        }
+    } else {
+        return false;
+    }
+    true
 }
 
 pub fn run() {
@@ -130,17 +243,23 @@ pub fn run() {
     builder
         .plugin(tauri_plugin_dialog::init())
         .manage(Cancel::default())
+        .manage(Results::default())
         .invoke_handler(tauri::generate_handler![
-            choose_file,
-            convert_file,
+            choose_files,
+            convert_files,
             cancel_convert,
-            save_markdown,
+            get_text,
+            discard_results,
+            save_one,
+            save_all,
             get_settings,
             add_folder,
             remove_folder,
-            claude_targets,
-            connect_claude,
-            disconnect_claude,
+            reset_settings,
+            ai_apps,
+            connect_app,
+            disconnect_app,
+            manual_setup,
         ])
         .run(tauri::generate_context!())
         .expect("could not start the app");

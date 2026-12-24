@@ -50,13 +50,13 @@ def convert_file(path: Path) -> str:
     """Return the file's contents as Markdown, or raise HelperError."""
     system_path = to_system(path)
     if os.path.isdir(system_path):
-        raise HelperError(f"{path.name} is a folder. Choose a file inside it.")
+        raise HelperError("This is a folder. Choose a file inside it.")
     if not os.path.isfile(system_path):
         raise HelperError(f"File not found: {path}")
     if path.suffix.lower() in AUDIO_AND_VIDEO:
         raise HelperError("Audio and video files are not supported.")
     if os.path.getsize(system_path) == 0:
-        raise HelperError(f"{path.name} is empty.")
+        raise HelperError("This file is empty.")
 
     with _borrow() as converter:
         from markitdown import UnsupportedFormatException
@@ -68,26 +68,21 @@ def convert_file(path: Path) -> str:
             raise HelperError(f"{kind} files are not supported.") from exc
         except PermissionError as exc:
             raise HelperError(
-                f"Could not open {path.name}. Close it in other programs, "
-                "check that you may read it, then try again."
+                "This file is in use or private. Close it in other programs and try again."
             ) from exc
         except OSError as exc:
             reason = os.strerror(exc.errno) if exc.errno else "it could not be opened"
-            raise HelperError(f"Could not read {path.name}: {reason}.") from exc
+            raise HelperError(f"This file could not be read: {reason}.") from exc
         except MemoryError as exc:
-            raise HelperError(f"{path.name} is too large to convert.") from exc
+            raise HelperError("This file is too large to convert.") from exc
         except Exception as exc:
             # Damaged files make the many format libraries fail in many ways.
             raise HelperError(
-                f"Could not convert {path.name}. "
-                "It may be damaged or protected with a password."
+                "This file could not be read. It may be damaged or have a password."
             ) from exc
 
     if "\0" in text:
-        raise HelperError(f"{path.name} does not look like a document.")
+        raise HelperError("This does not look like a document.")
     if not text.strip():
-        raise HelperError(
-            f"No text found in {path.name}. "
-            "It may be a scan or an image, which this version cannot read."
-        )
+        raise HelperError("No text found. Scans and pictures cannot be read yet.")
     return clean(text)

@@ -2,49 +2,152 @@
 
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
+use std::time::Duration;
 
-use tauri::{AppHandle, Manager};
+use serde::{Deserialize, Serialize};
+use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::process::Command;
 use tokio::sync::Notify;
+use tokio::time::timeout;
 
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+/// One file that never finishes should not hold up all the others.
+const MAX_PER_FILE: Duration = Duration::from_secs(600);
 
 #[derive(Default)]
 pub struct Cancel(pub Notify);
 
-pub fn path(app: &AppHandle) -> Result<PathBuf, String> {
-    let dir = app.path().resource_dir().map_err(|err| err.to_string())?;
-    let exe = dunce::simplified(&dir).join("helper").join("doc2md-helper.exe");
-    if exe.is_file() {
-        Ok(exe)
+/// What the helper reports, with positions in the list of files.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub enum Event {
+    Found(Vec<String>),
+    Started(usize),
+    Done(usize, String),
+    Failed(usize, String),
+}
+
+/// One line from the helper. See helper/doc2md_helper/batch.py.
+#[derive(Deserialize)]
+struct Line {
+    files: Option<Vec<String>>,
+    index: Option<usize>,
+    text: Option<String>,
+    error: Option<String>,
+    problem: Option<String>,
+}
+
+/// The helper is installed in a folder next to this program.
+pub fn path() -> Result<PathBuf, String> {
+    let program = std::env::current_exe().map_err(|err| err.to_string())?;
+    let folder = dunce::simplified(program.parent().unwrap_or(&program));
+    let helper = folder.join("helper").join("doc2md-helper.exe");
+    if helper.is_file() {
+        Ok(helper)
     } else {
         Err("The converter is missing. Install the app again to repair it.".into())
     }
 }
 
-/// `None` means the user cancelled.
-pub async fn convert(exe: &Path, file: &str, cancel: &Cancel) -> Result<Option<String>, String> {
-    let child = Command::new(exe)
-        .arg("convert")
-        .arg(file)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .creation_flags(CREATE_NO_WINDOW)
-        .kill_on_drop(true)
-        .spawn()
-        .map_err(|err| format!("Could not start the converter: {err}"))?;
-
-    let output = tokio::select! {
-        output = child.wait_with_output() => output,
-        _ = cancel.0.notified() => return Ok(None),
+/// Convert files and folders. Returns false when the user cancelled.
+pub async fn convert(
+    exe: &Path,
+    paths: Vec<String>,
+    cancel: &Cancel,
+    mut report: impl FnMut(Event),
+) -> Result<bool, String> {
+    tokio::select! {
+        result = convert_all(exe, paths, &mut report) => result.map(|()| true),
+        _ = cancel.0.notified() => Ok(false),
     }
-    .map_err(|err| format!("The converter stopped: {err}"))?;
+}
 
-    match output.status.code() {
-        Some(0) => Ok(Some(String::from_utf8_lossy(&output.stdout).into_owned())),
-        // The helper uses 2 for problems it explains in plain words.
-        Some(2) => Err(String::from_utf8_lossy(&output.stderr).trim().to_string()),
-        _ => Err("The converter stopped unexpectedly. The file may be damaged.".into()),
+async fn convert_all(
+    exe: &Path,
+    paths: Vec<String>,
+    report: &mut impl FnMut(Event),
+) -> Result<(), String> {
+    let mut remaining = paths;
+    let mut files: Option<Vec<String>> = None;
+    // Position in `files` where the running helper began.
+    let mut base = 0;
+
+    // Usually runs once. If a file crashes the helper, carry on with the next file.
+    loop {
+        let mut child = Command::new(exe)
+            .arg("batch")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .creation_flags(CREATE_NO_WINDOW)
+            .kill_on_drop(true)
+            .spawn()
+            .map_err(|err| format!("Could not start the converter: {err}"))?;
+
+        // Kept open until the end: the helper stops by itself when this closes.
+        let mut stdin = child.stdin.take().ok_or("The converter has no input.")?;
+        let mut request = serde_json::to_vec(&remaining).map_err(|err| err.to_string())?;
+        request.push(b'\n');
+        // A write error means the helper is gone, which reading reports below.
+        let _ = stdin.write_all(&request).await;
+        let _ = stdin.flush().await;
+
+        let stdout = child.stdout.take().ok_or("The converter has no output.")?;
+        let mut lines = BufReader::new(stdout).lines();
+        let mut running = None;
+        let mut finished = base;
+        let mut reason = "The converter stopped unexpectedly. The file may be damaged.";
+
+        loop {
+            let line = match timeout(MAX_PER_FILE, lines.next_line()).await {
+                Ok(Ok(Some(line))) => line,
+                Ok(_) => break,
+                Err(_) => {
+                    reason = "This file took too long, so it was skipped.";
+                    break;
+                }
+            };
+            let Ok(line) = serde_json::from_str::<Line>(&line) else {
+                continue;
+            };
+            if let Some(problem) = line.problem {
+                return Err(problem);
+            }
+            if let Some(found) = line.files {
+                if files.is_none() {
+                    report(Event::Found(found.clone()));
+                    files = Some(found);
+                }
+                continue;
+            }
+            let Some(index) = line.index.map(|index| base + index) else {
+                continue;
+            };
+            match (line.text, line.error) {
+                (Some(text), _) => report(Event::Done(index, text)),
+                (_, Some(error)) => report(Event::Failed(index, error)),
+                _ => {
+                    running = Some(index);
+                    report(Event::Started(index));
+                    continue;
+                }
+            }
+            running = None;
+            finished = index + 1;
+        }
+
+        let Some(files) = &files else {
+            return Err("The converter could not start. Install the app again to repair it.".into());
+        };
+        if finished >= files.len() {
+            return Ok(());
+        }
+        // Without a running file, trying again would fail the same way forever.
+        let failed = running.unwrap_or(finished);
+        report(Event::Failed(failed, reason.into()));
+        base = failed + 1;
+        if base >= files.len() {
+            return Ok(());
+        }
+        remaining = files[base..].to_vec();
     }
 }
