@@ -8,6 +8,7 @@ a heading and a table for each sheet.
 
 import csv
 import io
+import re
 from collections import Counter
 from collections.abc import Iterable, Iterator
 from datetime import date, datetime, time
@@ -24,7 +25,7 @@ def _cell(value: Any) -> str:
         return ""
     if isinstance(value, bool):
         return "TRUE" if value else "FALSE"
-    if isinstance(value, float) and value.is_integer() and abs(value) < 1e15:
+    if isinstance(value, float) and value.is_integer() and abs(value) < 1e21:
         return str(int(value))
     if isinstance(value, datetime):
         return str(value.date() if value.time() == time() else value.replace(microsecond=0))
@@ -52,7 +53,8 @@ def _xlsx(stream: BinaryIO) -> Iterator[tuple[str, Iterable]]:
         for sheet in book.worksheets:
             # Some programs save a wrong size, which would hide rows.
             sheet.reset_dimensions()
-            yield sheet.title, sheet.iter_rows(values_only=True)
+            hidden = "" if sheet.sheet_state == "visible" else " (hidden)"
+            yield sheet.title + hidden, sheet.iter_rows(values_only=True)
     finally:
         book.close()
 
@@ -73,7 +75,7 @@ def _xls(stream: BinaryIO) -> Iterator[tuple[str, Iterable]]:
     book = xlrd.open_workbook(file_contents=stream.read(), logfile=io.StringIO())
     for sheet in book.sheets():
         rows = (sheet.row(number) for number in range(sheet.nrows))
-        yield sheet.name, ([value(cell, book.datemode) for cell in row] for row in rows)
+        yield sheet.name + (" (hidden)" if sheet.visibility else ""), ([value(cell, book.datemode) for cell in row] for row in rows)
 
 
 class SheetConverter(DocumentConverter):
@@ -113,5 +115,8 @@ class CsvConverter(DocumentConverter):
 
     def convert(self, file_stream: BinaryIO, stream_info: StreamInfo, **kwargs: Any) -> DocumentConverterResult:
         text = file_stream.read().decode(stream_info.charset or "utf-8").lstrip("\ufeff")
-        rows = csv.reader(io.StringIO(text, newline=""), delimiter=_delimiter(text))
+        # Excel writes the separator on a line of its own in some countries.
+        first = re.match(r"sep=(.)\r?\n", text)
+        delimiter = first[1] if first else _delimiter(text)
+        rows = csv.reader(io.StringIO(text[first.end() :] if first else text, newline=""), delimiter=delimiter)
         return DocumentConverterResult(markdown=_table(rows))

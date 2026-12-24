@@ -124,7 +124,7 @@ def test_csv_separators(docs, content, row):
     assert row in convert_file(docs / "data.csv")
 
 
-@pytest.mark.parametrize("encoding", ["utf-8", "utf-8-sig", "utf-16", "cp1252"])
+@pytest.mark.parametrize("encoding", ["utf-8", "utf-8-sig", "utf-16", "utf-16-le", "cp1252"])
 def test_text_encodings(docs, encoding):
     text = "Plain words first. " * 5000 + "Then a café, a naïve résumé and a señor from Zürich."
     (docs / "late.txt").write_bytes(text.encode(encoding))
@@ -165,3 +165,28 @@ def test_zip_files(docs):
         archive.writestr("zeros.txt", bytes(200 * 1024 * 1024))
     with pytest.raises(HelperError):
         convert_file(docs / "bomb.zip")
+
+
+@pytest.mark.parametrize(
+    ("text", "encoding"),
+    [("Café", "cp1252"), ("21.5°C,£3", "cp1252"), ("名前と住所を書いてください", "shift_jis"), ("Привет, как дела сегодня?", "cp1251")],
+)
+def test_short_old_encodings(docs, text, encoding):
+    (docs / "short.txt").write_bytes(text.encode(encoding))
+    assert convert_file(docs / "short.txt") == text
+
+
+def test_small_files_that_unpack_to_something_huge(docs):
+    import zipfile
+
+    for name in ["table.xlsx", "slides.pptx", "letter.docx"]:
+        with zipfile.ZipFile(docs / name, "a", zipfile.ZIP_DEFLATED) as archive:
+            archive.writestr("extra.xml", b"A" * (60 * 1024 * 1024))
+        with pytest.raises(HelperError, match="too large"):
+            convert_file(docs / name)
+
+
+def test_old_formats_say_what_to_do(docs):
+    (docs / "old.doc").write_bytes(b"\xd0\xcf\x11\xe0")
+    with pytest.raises(HelperError, match="save it as .docx"):
+        convert_file(docs / "old.doc")
