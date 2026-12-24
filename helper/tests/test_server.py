@@ -38,7 +38,10 @@ class Client:
                 return reply
 
     def convert(self, **arguments) -> tuple[bool, str]:
-        reply = self.request("tools/call", {"name": "convert_to_markdown", "arguments": arguments})
+        return self.call("convert_to_markdown", arguments)
+
+    def call(self, name: str, arguments: dict) -> tuple[bool, str]:
+        reply = self.request("tools/call", {"name": name, "arguments": arguments})
         result = reply["result"]
         return bool(result.get("isError")), result["content"][0]["text"]
 
@@ -51,10 +54,17 @@ def client(settings):
     client.process.wait(timeout=20)
 
 
-def test_lists_one_tool_and_reads_a_file(client, docs):
+def test_lists_the_tools_and_reads_a_file(client, docs):
     tools = client.request("tools/list", {})["result"]["tools"]
-    assert [tool["name"] for tool in tools] == ["convert_to_markdown"]
+    assert [tool["name"] for tool in tools] == ["convert_to_markdown", "find_files"]
     assert client.convert(path=str(docs / "letter.docx")) == (False, "Hello from Word café 你好")
+
+
+def test_finds_a_file_and_then_reads_it(client, docs):
+    failed, listing = client.call("find_files", {"name": "letter"})
+    assert not failed and len(listing.splitlines()) == 1
+    path = listing.split(" (changed ")[0]
+    assert client.convert(path=path) == (False, "Hello from Word café 你好")
 
 
 def test_errors_reach_claude_in_plain_words(client, docs, tmp_path):

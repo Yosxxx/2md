@@ -13,6 +13,11 @@ from urllib.request import url2pathname
 from . import APP_NAME
 from .errors import HelperError
 
+NO_FOLDERS = (
+    f"No folders are allowed yet. Ask the user to open {APP_NAME} and add a folder "
+    "that Claude may read."
+)
+
 
 def load_allowed_folders(settings_path: Path) -> list[Path]:
     try:
@@ -60,10 +65,7 @@ def _inside(path: Path, folders: list[Path]) -> bool:
 def check_allowed(path: Path, folders: list[Path]) -> Path:
     """Return the real path if it is inside an allowed folder, or raise HelperError."""
     if not folders:
-        raise HelperError(
-            f"No folders are allowed yet. Open {APP_NAME} and add a folder "
-            "that Claude may read."
-        )
+        raise HelperError(NO_FOLDERS)
 
     allowed_real = [Path(os.path.realpath(folder)) for folder in folders]
     denied = HelperError(
