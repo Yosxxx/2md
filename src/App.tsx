@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { AppsPage } from "@/components/apps-page";
 import { FilesPage } from "@/components/files-page";
+import { Glass } from "@/components/glass";
 import { SettingsPage } from "@/components/settings-page";
 import { TitleBar } from "@/components/title-bar";
 import { Toaster } from "@/components/ui/sonner";
@@ -43,7 +44,8 @@ export function App() {
   };
 
   return (
-    <div className="flex h-screen flex-col bg-background select-none">
+    <div className="relative isolate flex h-screen flex-col select-none">
+      <Glass />
       <TitleBar pages={pages} page={page} onPage={goTo} />
       <div className="relative min-h-0 flex-1">
         {/* All stay in place while hidden, so nothing is lost when switching. */}

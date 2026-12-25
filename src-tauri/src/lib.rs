@@ -4,6 +4,7 @@ mod files;
 mod helper;
 mod results;
 mod settings;
+mod wallpaper;
 
 use std::path::PathBuf;
 
@@ -216,6 +217,18 @@ fn manual_setup() -> Result<String, String> {
     Ok(server()?.manual_setup())
 }
 
+/// Changes when the picture on the desktop does. `None` when there is no picture.
+#[tauri::command]
+async fn wallpaper_version() -> Result<Option<u64>, String> {
+    blocking(|| Ok(wallpaper::version())).await
+}
+
+#[tauri::command]
+async fn wallpaper() -> Result<tauri::ipc::Response, String> {
+    let picture = blocking(|| wallpaper::read().ok_or_else(|| "There is no picture.".into())).await?;
+    Ok(tauri::ipc::Response::new(picture))
+}
+
 /// For the installer: these run without opening a window.
 pub fn run_setup_step(args: &[String]) -> bool {
     let has = |name: &str| args.iter().any(|arg| arg == name);
@@ -262,6 +275,8 @@ pub fn run() {
             connect_app,
             disconnect_app,
             manual_setup,
+            wallpaper_version,
+            wallpaper,
         ])
         .run(tauri::generate_context!())
         .expect("could not start the app");

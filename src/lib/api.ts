@@ -41,6 +41,10 @@ export const api = {
   connectApp: (id: string) => invoke<AiApp[]>("connect_app", { id }),
   disconnectApp: (id: string) => invoke<AiApp[]>("disconnect_app", { id }),
   manualSetup: () => invoke<string>("manual_setup"),
+
+  /** Changes when the picture on the desktop does. Null when there is none. */
+  wallpaperVersion: () => invoke<number | null>("wallpaper_version"),
+  wallpaper: () => invoke<ArrayBuffer>("wallpaper"),
 };
 
 /** Calls back when files are dragged over or dropped on the window. Returns a stop function. */
