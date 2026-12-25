@@ -1,0 +1,316 @@
+# 2md
+
+Windows desktop app that turns documents into Markdown, for people (a window) and for AI apps (a local
+MCP server). The goal: anything to clean `.md` that an AI can read cheaply, installed with one download
+and connected with one click, for people who are not technical.
+
+The app is called "2md", in lower case everywhere people see it. Rust crates and Python packages cannot start
+with a digit, so in code it is `twomd`.
+
+## Architecture
+
+```
+src/          window: React 19, Tailwind 4, shadcn/ui (base-ui), Vite
+  | Tauri commands (src/lib/api.ts <-> src-tauri/src/lib.rs)
+src-tauri/    app: Rust, Tauri 2. Settings, results, connecting AI apps, installer
+  | starts 2md-helper.exe batch (JSON lines on stdin/stdout)
+helper/       converter: Python 3.12, MarkItDown + MCP SDK, packed with PyInstaller
+  ^ starts 2md-helper.exe mcp --settings FILE
+AI apps       Claude Desktop, Claude Code, Codex, Antigravity, VS Code (Copilot), Cursor
+```
+
+AI apps start the helper themselves, so the window does not have to be open. The app and the MCP server
+share only `%USERPROFILE%\.2md\settings.json` (the allowed folders), which the server reads again on
+every request.
+
+### Where things are
+
+| File | Job |
+| --- | --- |
+| `helper/twomd_helper/convert.py` | `convert_file`: one file to Markdown. Text encodings, size limits, all user-facing errors |
+| `helper/twomd_helper/sheets.py` | Our own Excel and CSV converters |
+| `helper/twomd_helper/fixes.py` | Corrections to MarkItDown: tables, emails, zip files |
+| `helper/twomd_helper/progress.py` | How far a PDF is, page by page |
+| `helper/twomd_helper/batch.py` | Many files or folders for the window. The protocol is in its docstring |
+| `helper/twomd_helper/server.py` | MCP tools `convert_to_markdown` and `find_files` |
+| `helper/twomd_helper/access.py` | **Security:** which files AI apps may read |
+| `helper/twomd_helper/search.py` | Walks folders, for `find_files` and for batches |
+| `helper/twomd_helper/paths.py` | Paths over 260 characters |
+| `src-tauri/src/ai_apps.rs` | Finds AI apps, adds and removes our entry in their settings |
+| `src-tauri/src/helper.rs` | Runs `batch`, restarts after a crash, cancels |
+| `src-tauri/src/results.rs` | Keeps converted text in memory, saves without overwriting |
+| `src-tauri/src/dirs.rs` | Every folder the app touches, and the `TWOMD_HOME` override |
+| `src-tauri/windows/hooks.nsh` | Installer steps: stop the helper, disconnect, reconnect |
+| `src/lib/use-files.ts` | State of the Files page: queue, progress, files |
+| `src/lib/app-behaviour.ts` | Double click protection, browser shortcuts switched off |
+| `src/lib/preferences.ts` | Theme, and list or tiles. Kept in the `localStorage` of the window |
+| `CHANGELOG.md`, `src/lib/changelog.ts` | What is new, shown under Settings |
+| `src/components/{files-page,viewer,apps-page,settings-page}.tsx` | The screens |
+| `src/components/{drop-screen,file-views}.tsx` | Parts of the Files page: nothing added yet, list and tiles |
+| `src/components/{title-bar,page,document}.tsx` | Our own title bar with the tabs, headings and labels, Markdown as text |
+
+`src/components/ui/` comes from shadcn. Add components with `npx shadcn@latest add NAME`.
+
+## How it works
+
+### Converting one file (`convert_file`)
+
+1. Refuse what cannot work, with advice: folders, missing and empty files, audio and video, and old formats
+   (`.doc`, `.rtf`, `.ppt`: save as a newer one first).
+2. Refuse zip bombs. Word, Excel, PowerPoint and EPUB files are zip files too, so this looks at all of them.
+3. For the types in `TEXT`, find the encoding ourselves and pass it on: UTF-16, UTF-8, the code page of this
+   computer, cp1252, then a guess by `charset_normalizer`. MarkItDown's own guess is often wrong.
+4. Convert with MarkItDown, plugins off. Our converters (`SheetConverter`, `CsvConverter`, `EmailConverter`)
+   have priority -1, so they are tried before the built-in ones.
+5. For zip files, hide the private folder path and list what was skipped (`tidy_zip`).
+6. No text is an error, because it usually means a scan. Broken characters are replaced (`clean`).
+
+Good to know:
+
+- A converter is never shared by two threads. `_borrow` takes one from a pool or creates one.
+- Excel: each sheet is `## Name` and a table. Empty rows and columns are dropped, the first row left is the
+  heading, and hidden sheets are marked `(hidden)`. Formulas show the value that was last saved, so a file
+  from a program that never calculates them has empty cells there.
+- CSV: a `sep=;` line wins, otherwise the separator (`,` `;` tab `|`) that gives the most even columns.
+- `fixes.py` depends on MarkItDown internals: the private class `_CustomMarkdownify` and the headings
+  `## Content` and `## File: `. `progress.py` wraps two private functions of its PDF converter. Run all tests
+  after updating MarkItDown.
+
+### Converting in the window
+
+```
+drop or choose -> useFiles.add -> convert_files -> helper::convert -> 2md-helper.exe batch
+list changes  <- Progress (found, started, reading, done, failed) <- Event <- one JSON line per step
+```
+
+- One helper process converts the whole batch, one file at a time. Files added meanwhile wait in the queue
+  of `use-files.ts` and start as a new batch.
+- The helper counts from 0 in each batch. `Results::reserve` turns that into ids that stay unique while the
+  app is open.
+- The full text stays in Rust memory. The window gets the first 700 characters for the tile, and loads the
+  rest with `get_text` when the file is opened. Removing a file from the list frees its text. Closing the app loses all.
+- If the helper crashes, or is silent for 10 minutes, that file fails and a new helper continues after it.
+- Cancel stops the helper and empties the queue. Files that were already done stay.
+- `save_all` never replaces a file: `report.md`, then `report (2).md`. `save_one` writes where the user
+  said in the Windows dialog.
+- A single converted file opens by itself. Converting a file again replaces the old one when it finishes.
+- The line below the heading counts the files. Each file has its own bar while it is read: it fills when the helper
+  sends a percentage (only PDFs do, see `progress.py`), and slides when it does not.
+- Very long documents are cut in the viewer only. Copy and Save always use the whole text.
+
+### The MCP server
+
+Started as `2md-helper.exe mcp --settings FILE`. Both tools return plain text and are marked read-only.
+
+| Tool | What it does |
+| --- | --- |
+| `find_files(name="")` | Lists documents in the allowed folders, newest first. Every word must be in the file name. `*` and `?` must match the whole name, as in `*.pdf` |
+| `convert_to_markdown(path, offset=0)` | One document. Long ones come in parts, and each part ends with the `offset` for the next |
+
+- `path` is a full path or a `file:` link. Web links and links to other computers are refused.
+- Reading on after the file has changed is an error, so two versions are never mixed.
+- The last few results are kept, so reading in parts converts once. Two requests for the same file share
+  one conversion.
+- A cancelled request is abandoned, but its conversion runs on in the background.
+- Folder walks skip names that start with `.` or `$`, `AppData`, `node_modules`, `__pycache__`, junctions, and
+  the `~$` files of Office.
+- The descriptions of the tools are what the AI reads to choose one. Treat them as part of the product.
+
+### Connecting AI apps
+
+| App | Counts as installed when | We change |
+| --- | --- | --- |
+| Claude Desktop | One of its three folders has settings. Each profile is listed separately | `claude_desktop_config.json` |
+| Claude Code | `claude` is on PATH, in `~\.local\bin` or in `%APPDATA%\npm` | Nothing directly: `claude mcp add` and `remove`, `--scope user` |
+| Codex | `~\.codex` exists (or `CODEX_HOME`) | `config.toml`, table `mcp_servers` |
+| Antigravity | `~\.gemini\antigravity`, `~\.gemini\config` or `%APPDATA%\Antigravity` exists | `~\.gemini\config\mcp_config.json` |
+| VS Code (Copilot) | `~\.copilot` (or `COPILOT_HOME`) or `%APPDATA%\Code` exists | `~\.copilot\mcp-config.json`, with `type` and `tools` added |
+| Cursor | `~\.cursor` exists | `~\.cursor\mcp.json` |
+
+- Claude Code's status is read from its own file: `.claude.json`, or the older `.config.json` if that exists.
+- The status is `connected`, `outdated` (our entry starts another program, such as an old install),
+  `notConnected` or `unreadable`. It compares only the program path, not the arguments.
+- After connecting, the settings are read again. If our entry is not there, the user sees an error.
+- Connecting again keeps what the user added to our entry, such as `env`. Not for Claude Code, where the old
+  entry is removed first.
+
+### Files the app writes
+
+| File | What for |
+| --- | --- |
+| `~\.2md\settings.json` | `{"allowedFolders": [...]}`. Keys from newer versions are kept |
+| `~\.2md\settings.damaged.json` | The unreadable settings, after "Start with an empty list" |
+| `~\.2md\reconnect.json` | Apps to connect again after an update. Ignored when older than an hour |
+| `<settings file>.bak-2md` | The settings of an AI app before our last change. Removed by the uninstaller |
+
+### Installer
+
+NSIS, for the current user only. `hooks.nsh` calls our own program, which then opens no window
+(`run_setup_step`):
+
+- Before installing: stop every `2md-helper.exe`, because Windows cannot replace a running program.
+- After installing: `2md.exe --reconnect`.
+- Before uninstalling: `--disconnect-all`, with `--forget` when the user also wants the app data deleted.
+
+### Limits
+
+| Limit | Value | Where |
+| --- | --- | --- |
+| Files in one batch | 1,000 | `batch.py` |
+| Looking through folders | 20 s for a batch, 10 s for `find_files` | `batch.py`, `search.py` |
+| Silence before a file is skipped | 10 min | `helper.rs` |
+| PDF size, one part inside a zip, Word or EPUB file | 512 MB | `convert.py` |
+| Everything inside a zip, Word or EPUB file | 1 GB | `convert.py` |
+| Zip bomb, all of these and Excel and PowerPoint | one part over 10 MB and 100 times its packed size | `convert.py` |
+| One part for an AI app | 60,000 characters | `server.py` |
+| MCP requests at once, results kept | 4, 4 | `server.py` |
+| `find_files` results | 50 | `search.py` |
+| Shown in the viewer | 60,000 characters formatted, 200,000 as Markdown | `viewer.tsx` |
+| Waiting for the `claude` command | 30 s | `ai_apps.rs` |
+
+## Commands
+
+Run from the project folder, in PowerShell.
+
+```powershell
+npm install
+npm run helper                                 # pack helper/ into src-tauri/helper
+npm run tauri dev                              # run the app
+npx tauri build --debug --no-bundle            # quick test build: src-tauri/target/debug/2md.exe
+npm run tauri build                            # installer: src-tauri/target/release/bundle/nsis/
+
+helper\.venv\Scripts\python -m pytest helper\tests
+cargo test --lib --manifest-path src-tauri\Cargo.toml
+npx tsc --noEmit
+
+helper\.venv\Scripts\python helper\run.py convert FILE    # one file, straight from the source
+```
+
+- `npm run helper` creates `helper/.venv` when it is missing. Run it before the first Rust build, because
+  Tauri needs `src-tauri/helper` to exist, and **again after every change in `helper/`**. Otherwise the
+  app keeps using the old converter.
+- Pytest runs the Python source, not the packed program.
+- New Python package: add it to `helper/requirements.in`, install it in the venv, update
+  `helper/requirements.txt`, then run `npm run helper`, which also collects the licence texts.
+
+## Rules that must not break
+
+### Privacy and safety
+- Files stay on the computer. Never add a converter that contacts the internet. MarkItDown's audio,
+  YouTube and Azure extras are left out for this reason.
+- The MCP server reads only files inside the allowed folders, and never reveals names from outside. Every
+  path goes through `check_allowed`, which follows links first. Network paths are compared as text before
+  anything touches them. Folder walks skip junctions. Any change here needs tests that try to get out.
+- MCP tools only read. They never write files.
+- Documents are untrusted: the viewer skips HTML, does not open links and does not load pictures.
+
+- Never show the name of the user folder: people share pictures of their screen. Use `hideUser`. Copied text keeps it.
+- Builds to share are made with `npm run tauri build`. It keeps the name of the user folder on this computer out of the
+  program, and stops when it finds it. `npx tauri build` does not.
+
+### Settings of other apps
+- Never damage them. Back up first, write in one step (`files::write_atomic`), keep all other values and
+  their order, and refuse to touch a file that cannot be parsed.
+- Claude Code changes its own settings while it runs, so use its `claude mcp` command, not the file.
+- Our entry is called `2md-desktop`, because a name as short as `2md` could belong to another MCP server.
+- Claude Desktop has used three locations. See `desktop_folders` for the order.
+
+### Converting
+- Values must stay exact: leading zeros, long ID numbers, amounts, the text "NA". This is why Excel does
+  not go through pandas.
+- One bad file never stops the others.
+- Raise `HelperError` for problems. Its text is shown to users and AI apps, so use plain words, say what
+  to do, and leave out tracebacks and the file name (the list already shows it).
+- Nothing but results may reach stdout in `batch` and `mcp`.
+- Import MarkItDown only when it is needed. It is slow to load, and the MCP server must answer at once.
+
+### Window
+- For people who are not technical: simple words, one clear main action, no jargon.
+- shadcn components and theme colours. Light and dark come from Settings or from Windows: use the `dark:` variant and never
+  `prefers-color-scheme`, which only knows about Windows.
+- The design is in FigCraft: `2md.figcraft`, with the pages "Foundations + Logo" and "Page". Change it there first.
+- The glass is the wallpaper, blurred by us (`glass.tsx`, `wallpaper.rs`). Do not use `acrylic` of Windows: it is plain grey
+  on some computers and whenever the window is not in front. `evenOut` gives any picture visible shapes, `bg-glass` tints
+  it, and `frost` adds the grain and haze. Check text over a white and a black wallpaper after changing these.
+- `card`, `muted` and `border` are see-through. Never put those three on something that must hide what is below it.
+- Coral (`brand`) is a small accent, never an error. Errors are `destructive`, which is redder on purpose.
+- The title bar is ours (`decorations: false`). Its buttons need the permissions in `capabilities/default.json`.
+- All pages stay mounted while hidden, so nothing is lost when switching.
+- Must work at 720x480, with 200% text size, and by keyboard only.
+
+## How to add things
+
+**A file type**
+1. Make it work in `convert.py`, or write a converter and register it in `_create`. Text types go in `TEXT`.
+2. Add it to `DOCUMENTS` in `search.py`. Otherwise it only works when picked directly, and folders skip it.
+   This is the case for `.log` today.
+3. Name it in the description of `convert_to_markdown` and, if people would look for it, in `DropScreen`.
+4. Add a test, then run `npm run helper`.
+
+**An AI app:** add it to `find_others` in `ai_apps.rs`. `Found::json` is enough when the app has an `mcpServers`
+list in a JSON file. Get every folder from `dirs.rs`, so `TWOMD_HOME` keeps working. Then add the name to
+the README and to the "No AI apps were found" text in `apps-page.tsx`.
+
+**A command for the window:** write it in `lib.rs`, add it to `generate_handler!`, then to `api.ts`. Slow work goes
+through `blocking`. Errors are a `String` that the user sees. Our own commands need no entry in
+`capabilities/`, but using a Tauri plugin from the window does.
+
+**A new logo:** change `app-icon.svg`, then run `npx tauri icon app-icon.svg`. The thin light edge keeps the navy tile
+visible on a dark taskbar.
+
+**A new version:** change the number in `package.json`, `tauri.conf.json`, `Cargo.toml` and
+`helper/twomd_helper/__init__.py`. Then add it at the top of `CHANGELOG.md`, which people read under Settings.
+
+## Windows traps we already hit
+
+- A thread waiting in a read on stdin blocks other threads from loading DLLs. `batch.py` uses
+  `PeekNamedPipe` to notice that the app has closed.
+- `os.walk` follows junctions, even with `followlinks=False`.
+- `fs::copy` also copies the hidden and read-only flags, which made later backups fail.
+- Packaged apps such as Claude Desktop see a private copy of AppData. That is why our settings are in the
+  user profile.
+- Installing an update removes the old version first, which disconnects every app. `--disconnect-all`
+  writes `reconnect.json`, and the installer then runs `--reconnect`.
+- PyInstaller uses a folder (`--onedir`), because a single file starts slowly and alarms antivirus programs.
+
+## Testing the real window
+
+**Always set `TWOMD_HOME` to an empty test folder.** Without it, Connect changes the real settings of the
+AI apps on this computer.
+
+WebView2 can be driven by Playwright: start the app with
+`WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9222`, then use `connectOverCDP`. Emit the
+event `tauri://drag-drop` with `{ paths, position }` to act like a real drop. Native file and folder
+windows cannot be driven this way.
+
+Close the test window normally. A killed app can leave `msedgewebview2.exe` running with the debugging port, and
+then the next start fails with "The requested resource is in use" (0x800700AA). `TWOMD_HOME` does not move the
+data folder of WebView2, `%LOCALAPPDATA%\app.2md.desktop`.
+
+Every fixed bug gets a test. For larger changes, run QA with subagents that try to break the app, give them
+marked screenshots as evidence to collect, fix what they find, and repeat.
+
+## Git
+
+- Work on `development`. Never commit to `main` or merge into it unless asked.
+- One commit per feature or fix, with a `feat:`, `fix:`, `docs:` or `chore:` prefix.
+- Do not commit build output, `src-tauri/helper/` or `qa-report/`.
+
+## Not done yet
+
+- QA round 2. Round 1 found 55 problems, all with a fix, but 20 fixes are not confirmed by a tester. The report
+  is in `qa-report/index.html`, on this computer only.
+- Scans, images (OCR), audio and video.
+- Dense PDFs are slow: about a minute for 300 pages.
+- The installer has not been run, and is not signed, so Windows may show a warning.
+- No real chat has been tried in any of the AI apps. Cursor's settings location is not confirmed by its
+  own documentation.
+- Settings shows the version and `CHANGELOG.md`, but cannot look for a newer version: there is no place yet where
+  versions are published.
+- Windows only.
+- PDF tools such as merge and split are an idea for later, after the main app is solid.
+
+## Licences
+
+MarkItDown is MIT. Keep `LICENSES/` complete, and do not use the names or logos of Microsoft or Anthropic
+as if this were their product.
