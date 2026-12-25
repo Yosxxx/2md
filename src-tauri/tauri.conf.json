@@ -1,8 +1,9 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Doc2MD",
+  "productName": "2md",
+  "mainBinaryName": "2md",
   "version": "0.1.0",
-  "identifier": "app.doc2md.desktop",
+  "identifier": "app.2md.desktop",
   "build": {
     "beforeDevCommand": "npm run dev",
     "devUrl": "http://localhost:1420",
@@ -12,7 +13,7 @@
   "app": {
     "windows": [
       {
-        "title": "Doc2MD",
+        "title": "2md",
         "width": 1000,
         "height": 680,
         "minWidth": 720,

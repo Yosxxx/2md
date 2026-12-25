@@ -14,7 +14,7 @@ Push-Location $helper
 try {
     # A folder and not one big .exe: a single file unpacks itself on every start,
     # which is slow and looks suspicious to antivirus programs.
-    & $python -m PyInstaller run.py --name doc2md-helper --onedir --console --noconfirm `
+    & $python -m PyInstaller run.py --name 2md-helper --onedir --console --noconfirm `
         --collect-data magika --log-level WARN `
         --exclude-module tkinter --exclude-module matplotlib --exclude-module IPython --exclude-module pytest
     if ($LASTEXITCODE -ne 0) { throw "PyInstaller failed." }
@@ -27,6 +27,6 @@ if ($LASTEXITCODE -ne 0) { throw "Collecting the licences failed. Run npm instal
 
 $target = Join-Path $root "src-tauri\helper"
 if (Test-Path $target) { Remove-Item -Recurse -Force $target }
-Copy-Item -Recurse (Join-Path $helper "dist\doc2md-helper") $target
+Copy-Item -Recurse (Join-Path $helper "dist\2md-helper") $target
 $size = (Get-ChildItem -Recurse -File $target | Measure-Object Length -Sum).Sum / 1MB
 Write-Output ("Helper ready: {0:N0} MB" -f $size)

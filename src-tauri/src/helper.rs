@@ -28,7 +28,7 @@ pub enum Event {
     Failed(usize, String),
 }
 
-/// One line from the helper. See helper/doc2md_helper/batch.py.
+/// One line from the helper. See helper/twomd_helper/batch.py.
 #[derive(Deserialize)]
 struct Line {
     files: Option<Vec<String>>,
@@ -43,7 +43,7 @@ struct Line {
 pub fn path() -> Result<PathBuf, String> {
     let program = std::env::current_exe().map_err(|err| err.to_string())?;
     let folder = dunce::simplified(program.parent().unwrap_or(&program));
-    let helper = folder.join("helper").join("doc2md-helper.exe");
+    let helper = folder.join("helper").join("2md-helper.exe");
     if helper.is_file() {
         Ok(helper)
     } else {

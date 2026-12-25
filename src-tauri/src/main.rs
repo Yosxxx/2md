@@ -3,7 +3,7 @@
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    if !doc2md_lib::run_setup_step(&args) {
-        doc2md_lib::run()
+    if !twomd_lib::run_setup_step(&args) {
+        twomd_lib::run()
     }
 }

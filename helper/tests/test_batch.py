@@ -8,9 +8,9 @@ from pathlib import Path
 
 import pytest
 
-from doc2md_helper import batch
-from doc2md_helper.convert import convert_file
-from doc2md_helper.errors import HelperError
+from twomd_helper import batch
+from twomd_helper.convert import convert_file
+from twomd_helper.errors import HelperError
 
 from conftest import make_pdf
 

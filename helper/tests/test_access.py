@@ -4,8 +4,8 @@ from pathlib import Path
 
 import pytest
 
-from doc2md_helper.access import check_allowed, load_allowed_folders, parse_location
-from doc2md_helper.errors import HelperError
+from twomd_helper.access import check_allowed, load_allowed_folders, parse_location
+from twomd_helper.errors import HelperError
 
 
 def test_allows_files_inside_and_blocks_files_outside(docs, tmp_path):

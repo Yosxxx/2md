@@ -1,7 +1,7 @@
 ; AI apps keep the helper running, and Windows cannot replace or delete a program
 ; that is in use. They start it again the next time they are opened.
 !macro STOP_HELPER
-  nsExec::Exec 'taskkill /F /IM doc2md-helper.exe'
+  nsExec::Exec 'taskkill /F /IM 2md-helper.exe'
   Pop $0
   Sleep 500
 !macroend

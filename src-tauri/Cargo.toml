@@ -1,11 +1,11 @@
 [package]
-name = "doc2md"
+name = "twomd"
 version = "0.1.0"
 description = "Turn documents into Markdown, for you and for AI apps"
 edition = "2021"
 
 [lib]
-name = "doc2md_lib"
+name = "twomd_lib"
 crate-type = ["rlib"]
 
 [build-dependencies]

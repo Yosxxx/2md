@@ -1,4 +1,4 @@
-# Doc2MD
+# 2md
 
 Turn documents into Markdown, for you and for your AI apps.
 
@@ -7,7 +7,7 @@ Turn documents into Markdown, for you and for your AI apps.
   Works with Claude Desktop, Claude Code, Codex, Antigravity, VS Code (GitHub Copilot) and Cursor. Other
   apps that support MCP can use the manual setup shown in the window.
 
-Doc2MD is a working name. The converting is done by Microsoft's
+The converting is done by Microsoft's
 [MarkItDown](https://github.com/microsoft/markitdown). This project is not made by or connected to
 Microsoft or Anthropic.
 
@@ -24,7 +24,7 @@ start it by themselves, so the window does not have to be open.
 
 ## What AI apps get
 
-Two tools, on the MCP server `doc2md-desktop`:
+Two tools, on the MCP server `2md-desktop`:
 
 - `find_files` lists documents in the allowed folders, newest first.
 - `convert_to_markdown` returns one document as Markdown. Long documents come in parts.
@@ -57,11 +57,11 @@ helper\.venv\Scripts\python -m pytest helper\tests
 cargo test --manifest-path src-tauri\Cargo.toml
 ```
 
-Set the environment variable `DOC2MD_HOME` to an empty folder to run the app without touching your
+Set the environment variable `TWOMD_HOME` to an empty folder to run the app without touching your
 real settings of any AI app.
 
 ## Files it keeps
 
-- `%USERPROFILE%\.doc2md\settings.json`: the folders AI apps may read.
-- `*.bak-doc2md` next to the settings of each connected app: a copy from just before the last change.
+- `%USERPROFILE%\.2md\settings.json`: the folders AI apps may read.
+- `*.bak-2md` next to the settings of each connected app: a copy from just before the last change.
   Uninstalling removes these.

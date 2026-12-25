@@ -3,8 +3,8 @@ import subprocess
 
 import pytest
 
-from doc2md_helper import search
-from doc2md_helper.search import find_files
+from twomd_helper import search
+from twomd_helper.search import find_files
 
 
 def names(text: str) -> list[str]:

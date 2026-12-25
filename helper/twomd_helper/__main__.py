@@ -24,7 +24,7 @@ def _only_our_output() -> io.BufferedIOBase:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="doc2md-helper")
+    parser = argparse.ArgumentParser(prog="2md-helper")
     parser.add_argument("--version", action="version", version=__version__)
     commands = parser.add_subparsers(dest="command", required=True)
 

@@ -1,6 +1,6 @@
 //! The folders this app reads and writes.
 //!
-//! Setting DOC2MD_HOME points all of them at another folder, so tests never touch
+//! Setting TWOMD_HOME points all of them at another folder, so tests never touch
 //! the real settings of any AI app.
 
 use std::path::PathBuf;
@@ -10,7 +10,7 @@ fn from_env(name: &str) -> Option<PathBuf> {
 }
 
 pub fn test_home() -> Option<PathBuf> {
-    from_env("DOC2MD_HOME")
+    from_env("TWOMD_HOME")
 }
 
 pub fn home() -> Option<PathBuf> {
@@ -46,5 +46,5 @@ pub fn has_own_folder(variable: &str) -> bool {
 /// In the profile and not in AppData: Windows shows packaged apps such as Claude
 /// Desktop a private copy of AppData, so the two could disagree about its contents.
 pub fn settings_file() -> Option<PathBuf> {
-    home().map(|home| home.join(".doc2md").join("settings.json"))
+    home().map(|home| home.join(".2md").join("settings.json"))
 }

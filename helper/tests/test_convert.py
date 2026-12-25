@@ -4,8 +4,8 @@ from pathlib import Path
 
 import pytest
 
-from doc2md_helper.convert import convert_file
-from doc2md_helper.errors import HelperError
+from twomd_helper.convert import convert_file
+from twomd_helper.errors import HelperError
 
 
 @pytest.mark.parametrize(

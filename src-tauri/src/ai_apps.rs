@@ -14,8 +14,8 @@ use toml_edit::{value, Array, DocumentMut, Item, Table};
 
 use crate::{dirs, files};
 
-/// Not just "doc2md": other MCP servers already use that name.
-pub const SERVER_NAME: &str = "doc2md-desktop";
+/// Not just "2md": a name that short could belong to another MCP server too.
+pub const SERVER_NAME: &str = "2md-desktop";
 
 const DESKTOP_CONFIG: &str = "claude_desktop_config.json";
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
@@ -330,7 +330,7 @@ fn read_toml(path: &Path) -> Result<DocumentMut, String> {
 }
 
 fn backup_path(path: &Path) -> PathBuf {
-    path.with_file_name(format!("{}.bak-doc2md", folder_name(path)))
+    path.with_file_name(format!("{}.bak-2md", folder_name(path)))
 }
 
 fn backup_and_write(path: &Path, text: &[u8]) -> Result<(), String> {
@@ -511,8 +511,8 @@ mod tests {
 
     fn server() -> Server {
         Server {
-            helper: "C:\\Apps\\Doc2MD\\helper\\doc2md-helper.exe".into(),
-            settings: "C:\\Users\\me\\.doc2md\\settings.json".into(),
+            helper: "C:\\Apps\\2md\\helper\\2md-helper.exe".into(),
+            settings: "C:\\Users\\me\\.2md\\settings.json".into(),
         }
     }
 

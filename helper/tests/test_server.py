@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from doc2md_helper.server import PART_SIZE
+from twomd_helper.server import PART_SIZE
 
 ROOT = Path(__file__).parents[1]
 
