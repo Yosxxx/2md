@@ -1,11 +1,10 @@
 import { ArrowLeftIcon, CopyIcon, SaveIcon } from "lucide-react";
-import { memo, useEffect, useRef, useState } from "react";
-import Markdown, { type Components } from "react-markdown";
-import remarkGfm from "remark-gfm";
-import { FileTypeBadge } from "@/components/file-card";
+import { useEffect, useRef, useState } from "react";
+import { Document } from "@/components/document";
+import { gutter } from "@/components/page";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
-import { api, fileName } from "@/lib/api";
+import { api, fileName, fileType } from "@/lib/api";
 import { copyFile, saveFile, type FileItem } from "@/lib/use-files";
 import { cn } from "@/lib/utils";
 
@@ -88,10 +87,13 @@ export function Viewer({ file, onClose }: { file: FileItem; onClose: () => void 
           role="region"
           aria-label={mode === "formatted" ? "Formatted text" : "Markdown"}
           onKeyDown={selectOnlyThis}
-          className="min-h-0 flex-1 overflow-auto px-6 py-5 outline-none select-text focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:ring-inset"
+          className={cn(
+            "min-h-0 flex-1 overflow-auto py-5 outline-none select-text focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:ring-inset",
+            gutter,
+          )}
         >
           {mode === "formatted" ? (
-            <Formatted text={shown} />
+            <Document text={shown} className="max-w-3xl dark:prose-invert" />
           ) : (
             <pre className="font-mono text-[13px] leading-relaxed wrap-anywhere whitespace-pre-wrap">{shown}</pre>
           )}
@@ -113,27 +115,22 @@ function selectOnlyThis(event: React.KeyboardEvent<HTMLElement>) {
   window.getSelection()?.selectAllChildren(event.currentTarget);
 }
 
-// A document can contain anything, so links do not open and pictures are not loaded.
-const components: Components = {
-  a: ({ children, href }) => (
-    <span title={href} className="underline decoration-muted-foreground/50 underline-offset-2">
-      {children}
-    </span>
-  ),
-  img: ({ alt }) => <span className="text-muted-foreground italic">[Picture{alt ? `: ${alt}` : ""}]</span>,
-  table: ({ children }) => (
-    <div className="overflow-x-auto">
-      <table>{children}</table>
-    </div>
-  ),
+/** The colours people know from each program. */
+const typeColours: Record<string, string> = {
+  pdf: "bg-red-600",
+  docx: "bg-blue-600",
+  xlsx: "bg-emerald-700",
+  xls: "bg-emerald-700",
+  csv: "bg-emerald-700",
+  pptx: "bg-orange-700",
 };
 
-const Formatted = memo(function Formatted({ text }: { text: string }) {
+function FileTypeBadge({ path }: { path: string }) {
+  const type = fileType(path);
+  if (!type) return null;
   return (
-    <article className="prose prose-sm prose-neutral dark:prose-invert max-w-3xl wrap-anywhere">
-      <Markdown remarkPlugins={[remarkGfm]} components={components} skipHtml>
-        {text}
-      </Markdown>
-    </article>
+    <span className={cn("shrink-0 rounded px-1.5 text-[11px] leading-5 font-semibold text-white uppercase", typeColours[type] ?? "bg-slate-600")}>
+      {type}
+    </span>
   );
-});
+}

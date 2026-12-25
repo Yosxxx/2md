@@ -1,6 +1,7 @@
-import { CheckIcon, CopyIcon, FolderIcon, FolderPlusIcon, XIcon } from "lucide-react";
+import { CopyIcon, FolderIcon, FolderPlusIcon, XIcon } from "lucide-react";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { toast } from "sonner";
+import { gutter, PageHeading, SectionLabel, StatusDot } from "@/components/page";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Item, ItemActions, ItemContent, ItemDescription, ItemMedia, ItemTitle } from "@/components/ui/item";
@@ -20,6 +21,9 @@ const copy = (text: string) =>
     () => toast.success("Copied"),
     () => toast.error("Could not copy"),
   );
+
+/** One line of a panel. */
+const row = "rounded-none border-x-0 border-t border-b-0 border-border px-4 py-3 first:border-t-0";
 
 export function AppsPage() {
   const [folders, setFolders] = useState<string[]>();
@@ -74,38 +78,53 @@ export function AppsPage() {
       setChanged((ids) => [...ids.filter((id) => id !== app.id), app.id]);
     });
 
-  const connected = apps?.some((app) => app.status === "connected");
   const example = `Find the newest document in my ${folders?.[0] ? fileName(folders[0]) || folders[0] : "Documents"} folder and summarize it.`;
 
   return (
-    <div className="mx-auto grid max-w-xl gap-8 px-6 py-8">
-      <Step number={1} done={!!folders?.length && !folderProblem} title="Choose folders your AI can read">
-        <p className="text-muted-foreground">
-          Connected apps can open documents in these folders and nowhere else. The text they read is sent to that app.
-        </p>
-        {folderProblem ? (
-          <Alert variant="destructive">
-            <AlertTitle>Your folder list cannot be used</AlertTitle>
-            <AlertDescription className="grid gap-2 wrap-anywhere">
-              {folderProblem} No app can read your documents until this is fixed.
+    <>
+      <PageHeading title="Connect AI">
+        Your AI apps can open documents in the folders you choose, and nowhere else. The text they read is sent to that app.
+      </PageHeading>
+      <div className={cn("grid grid-cols-[minmax(0,1fr)] gap-7 pb-10", gutter)}>
+        <Step
+          title="1. Folders your AI can read"
+          action={
+            !folderProblem && (
               <Button
-                variant="outline"
-                className="justify-self-start"
-                onClick={() => run("folders", async () => showFolders(await api.resetSettings()))}
+                variant={folders?.length === 0 ? "default" : "outline"}
+                onClick={() => run("folders", async () => showFolders(await api.addFolder()))}
               >
-                Start with an empty list
+                <FolderPlusIcon /> Add folder
               </Button>
-            </AlertDescription>
-          </Alert>
-        ) : (
-          <>
-            {folders?.map((folder) => (
-              <Item key={folder} variant="outline" size="sm">
+            )
+          }
+        >
+          {!folderProblem && folders?.length === 0 && (
+            <p className="px-4 py-3 text-muted-foreground">No folders yet. Add one, so your AI apps can find your documents.</p>
+          )}
+          {folderProblem ? (
+            <Alert variant="destructive" className="rounded-none border-0 bg-transparent px-4 py-3">
+              <AlertTitle>Your folder list cannot be used</AlertTitle>
+              <AlertDescription className="grid gap-2 wrap-anywhere">
+                {folderProblem} No app can read your documents until this is fixed.
+                <Button
+                  variant="outline"
+                  className="justify-self-start"
+                  onClick={() => run("folders", async () => showFolders(await api.resetSettings()))}
+                >
+                  Start with an empty list
+                </Button>
+              </AlertDescription>
+            </Alert>
+          ) : (
+            folders?.map((folder) => (
+              <Item key={folder} className={row}>
                 <ItemMedia>
                   <FolderIcon className="size-4 text-muted-foreground" />
                 </ItemMedia>
                 <ItemContent className="min-w-0">
-                  <ItemTitle className="line-clamp-none wrap-anywhere">{folder}</ItemTitle>
+                  <ItemTitle className="line-clamp-none wrap-anywhere">{fileName(folder) || folder}</ItemTitle>
+                  <ItemDescription className="line-clamp-none text-[0.8125rem] wrap-anywhere">{folder}</ItemDescription>
                 </ItemContent>
                 <ItemActions>
                   <Button
@@ -119,102 +138,88 @@ export function AppsPage() {
                   </Button>
                 </ItemActions>
               </Item>
-            ))}
-            <Button
-              variant={folders?.length === 0 ? "default" : "outline"}
-              className="justify-self-start"
-              onClick={() => run("folders", async () => showFolders(await api.addFolder()))}
-            >
-              <FolderPlusIcon /> Add folder
-            </Button>
-          </>
-        )}
-      </Step>
+            ))
+          )}
+        </Step>
 
-      <Step number={2} done={connected} title="Connect your AI apps">
-        {!apps && !appsProblem && <Spinner className="text-muted-foreground" />}
-        {appsProblem && <p className="text-destructive">{appsProblem}</p>}
-        {apps?.length === 0 && (
-          <p className="text-muted-foreground">
-            No AI apps were found. Open Claude, Codex, Antigravity, Cursor or VS Code once, then come back here.
+        <Step title="2. Your AI apps">
+          {!apps && !appsProblem && <Spinner className="m-4 text-muted-foreground" />}
+          {appsProblem && <p className="px-4 py-3 text-destructive">{appsProblem}</p>}
+          {apps?.length === 0 && (
+            <p className="px-4 py-3 text-muted-foreground">
+              No AI apps were found. Open Claude, Codex, Antigravity, Cursor or VS Code once, then come back here.
+            </p>
+          )}
+          {apps?.map((app) => (
+            <Item key={app.id} className={row}>
+              <StatusDot className={cn(app.status === "notConnected" && "bg-muted-foreground/70", (app.status === "outdated" || app.status === "unreadable") && "bg-destructive")} />
+              <ItemContent className="min-w-0">
+                <ItemTitle className="line-clamp-none wrap-anywhere">{app.name}</ItemTitle>
+                <ItemDescription className={cn("line-clamp-none text-[0.8125rem] wrap-anywhere", app.problem && "text-destructive")}>
+                  {app.problem ?? statusText[app.status]}
+                  {changed.includes(app.id) && !app.problem && `. ${app.nextStep}`}
+                </ItemDescription>
+              </ItemContent>
+              <ItemActions>
+                <Button
+                  variant={app.status === "connected" ? "outline" : "default"}
+                  aria-label={`${app.status === "connected" ? "Disconnect" : "Connect"} ${app.name}`}
+                  aria-busy={busy === app.id}
+                  disabled={app.status === "unreadable"}
+                  onClick={() => toggle(app)}
+                >
+                  {busy === app.id && <Spinner />}
+                  {app.status === "connected" ? "Disconnect" : "Connect"}
+                </Button>
+              </ItemActions>
+            </Item>
+          ))}
+          {manual && (
+            <details className="min-w-0 border-t px-4 py-3 text-muted-foreground first:border-t-0">
+              <summary className="cursor-pointer rounded font-medium text-foreground outline-none focus-visible:ring-3 focus-visible:ring-ring/50">
+                Manual setup for other apps
+              </summary>
+              <div className="mt-3 grid grid-cols-[minmax(0,1fr)] gap-3">
+                <p>Most AI apps that support MCP accept this in their settings file. Restart the app afterwards.</p>
+                <pre className="overflow-x-auto rounded-lg border bg-muted p-3 font-mono text-xs text-foreground select-text">
+                  {manual}
+                </pre>
+                <Button variant="outline" className="justify-self-start" onClick={() => copy(manual)}>
+                  <CopyIcon /> Copy setup
+                </Button>
+              </div>
+            </details>
+          )}
+        </Step>
+
+        <Step title="3. Restart the app and ask">
+          <p className="px-4 py-3 text-muted-foreground">
+            Close the AI app completely and open it again. After that, folder changes work right away. Try asking:
           </p>
-        )}
-        {apps?.map((app) => (
-          <Item key={app.id} variant="outline" size="sm">
+          <Item className={row}>
             <ItemContent className="min-w-0">
-              <ItemTitle className="line-clamp-none wrap-anywhere">{app.name}</ItemTitle>
-              <ItemDescription className={cn("line-clamp-none wrap-anywhere", app.problem && "text-destructive")}>
-                {app.problem ?? statusText[app.status]}
-                {changed.includes(app.id) && !app.problem && `. ${app.nextStep}`}
-              </ItemDescription>
+              <ItemTitle className="line-clamp-none font-normal wrap-anywhere select-text">{example}</ItemTitle>
             </ItemContent>
             <ItemActions>
-              <Button
-                variant={app.status === "connected" ? "outline" : "default"}
-                aria-label={`${app.status === "connected" ? "Disconnect" : "Connect"} ${app.name}`}
-                aria-busy={busy === app.id}
-                disabled={app.status === "unreadable"}
-                onClick={() => toggle(app)}
-              >
-                {busy === app.id && <Spinner />}
-                {app.status === "connected" ? "Disconnect" : "Connect"}
+              <Button variant="ghost" size="icon-sm" aria-label="Copy the example" title="Copy" onClick={() => copy(example)}>
+                <CopyIcon />
               </Button>
             </ItemActions>
           </Item>
-        ))}
-        {manual && (
-          <details className="text-muted-foreground">
-            <summary className="cursor-pointer rounded font-medium text-foreground outline-none focus-visible:ring-3 focus-visible:ring-ring/50">
-              Manual setup for other apps
-            </summary>
-            <div className="mt-3 grid gap-3">
-              <p>Most AI apps that support MCP accept this in their settings file. Restart the app afterwards.</p>
-              <pre className="overflow-x-auto rounded-lg border bg-muted p-3 font-mono text-xs text-foreground select-text">
-                {manual}
-              </pre>
-              <Button variant="outline" className="justify-self-start" onClick={() => copy(manual)}>
-                <CopyIcon /> Copy setup
-              </Button>
-            </div>
-          </details>
-        )}
-      </Step>
-
-      <Step number={3} title="Restart the app and ask">
-        <p className="text-muted-foreground">
-          Close the AI app completely and open it again. After that, folder changes work right away. Try asking:
-        </p>
-        <Item variant="muted" size="sm">
-          <ItemContent className="min-w-0">
-            <ItemTitle className="line-clamp-none font-normal wrap-anywhere select-text">{example}</ItemTitle>
-          </ItemContent>
-          <ItemActions>
-            <Button variant="ghost" size="icon-sm" aria-label="Copy the example" title="Copy" onClick={() => copy(example)}>
-              <CopyIcon />
-            </Button>
-          </ItemActions>
-        </Item>
-      </Step>
-    </div>
+        </Step>
+      </div>
+    </>
   );
 }
 
-function Step({ number, done, title, children }: { number: number; done?: boolean; title: string; children: ReactNode }) {
+function Step({ title, action, children }: { title: string; action?: ReactNode; children: ReactNode }) {
   return (
-    <section className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 text-sm">
-      <div
-        aria-hidden
-        className={cn(
-          "grid size-7 place-items-center rounded-full border text-sm font-medium",
-          done && "border-primary bg-primary text-primary-foreground",
-        )}
-      >
-        {done ? <CheckIcon className="size-4" /> : number}
+    <section className="grid grid-cols-[minmax(0,1fr)] gap-3 text-sm">
+      <div className="flex min-h-8 flex-wrap items-center justify-between gap-x-4 gap-y-2">
+        <SectionLabel>{title}</SectionLabel>
+        {action}
       </div>
-      <div className="grid gap-3">
-        <h2 className="text-base leading-7 font-semibold">{title}</h2>
-        {children}
-      </div>
+      <div className="overflow-hidden rounded-xl border bg-card">{children}</div>
     </section>
   );
 }
