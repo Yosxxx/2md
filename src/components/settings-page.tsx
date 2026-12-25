@@ -1,6 +1,9 @@
+import { getVersion } from "@tauri-apps/api/app";
 import { CheckIcon } from "lucide-react";
-import type { ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
+import { Logo } from "@/components/logo";
 import { gutter, PageHeading, SectionLabel, StatusDot } from "@/components/page";
+import { releases, type Release } from "@/lib/changelog";
 import type { Theme, View } from "@/lib/preferences";
 import { cn } from "@/lib/utils";
 
@@ -31,6 +34,7 @@ export function SettingsPage({ theme, onTheme, view, onView }: Props) {
             <TilesPicture />
           </Choice>
         </Choices>
+        <Updates />
       </div>
     </>
   );
@@ -70,6 +74,57 @@ function Choice({ group, name, text, checked, onChoose, children }: ChoiceProps)
       <span className="mt-3 block text-[0.9375rem] font-semibold">{name}</span>
       <span className="block text-[0.8125rem] text-muted-foreground">{text}</span>
     </label>
+  );
+}
+
+function Updates() {
+  const [version, setVersion] = useState<string>();
+  useEffect(() => void getVersion().then(setVersion), []);
+
+  return (
+    <section className="grid grid-cols-[minmax(0,1fr)] gap-3">
+      <SectionLabel>Updates</SectionLabel>
+      <div className="flex items-center gap-3.5 rounded-xl border bg-card px-4 py-3">
+        <Logo className="size-9 shrink-0" />
+        <div className="min-w-0">
+          <p className="text-sm font-semibold">2md {version}</p>
+          <p className="text-[0.8125rem] text-muted-foreground">The version on this computer.</p>
+        </div>
+      </div>
+      <SectionLabel className="mt-4">What is new</SectionLabel>
+      <ul className="grid grid-cols-[minmax(0,1fr)] gap-1.5">
+        {releases.map((release, index) => (
+          <li key={release.version}>
+            <Changes release={release} newest={index === 0} />
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+function Changes({ release, newest }: { release: Release; newest: boolean }) {
+  return (
+    <details open={newest} className="rounded-xl border bg-card">
+      <summary className="flex cursor-pointer list-none items-center gap-3 rounded-xl px-4 py-3 font-semibold outline-none focus-visible:ring-3 focus-visible:ring-ring/60">
+        <StatusDot className={cn(!newest && "bg-muted-foreground/70")} />
+        {release.version}
+      </summary>
+      <div className="grid gap-4 border-t px-4 py-4">
+        {release.groups.map(({ title, changes }) => (
+          <div key={title} className="grid gap-2">
+            <h3 className="text-xs font-bold tracking-wider text-muted-foreground uppercase">
+              {title} <span className="ml-1.5 font-medium">{changes.length}</span>
+            </h3>
+            <ul className="grid list-disc gap-1.5 pl-5 text-sm marker:text-status">
+              {changes.map((change) => (
+                <li key={change}>{change}</li>
+              ))}
+            </ul>
+          </div>
+        ))}
+      </div>
+    </details>
   );
 }
 
