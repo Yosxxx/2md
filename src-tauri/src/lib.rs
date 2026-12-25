@@ -39,6 +39,7 @@ const PREVIEW_LENGTH: usize = 700;
 enum Progress {
     Found { files: Vec<FoundFile> },
     Started { id: u32 },
+    Reading { id: u32, percent: u8 },
     Done { id: u32, preview: String },
     Failed { id: u32, message: String },
 }
@@ -86,6 +87,7 @@ async fn convert_files(
                 }
             }
             Event::Started(index) => Progress::Started { id: id(first, index) },
+            Event::Reading(index, percent) => Progress::Reading { id: id(first, index), percent },
             Event::Done(index, text) => {
                 let preview = text.chars().take(PREVIEW_LENGTH).collect();
                 let source = sources[index].clone();

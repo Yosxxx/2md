@@ -5,6 +5,7 @@ Every reply is one line of JSON:
 
     {"files": [...]}               all files found, in order; "index" below points into it
     {"index": 0}                   started
+    {"index": 0, "percent": 40}    how far it is, for PDFs only
     {"index": 0, "text": "..."}    done
     {"index": 0, "error": "..."}   failed, with the reason
     {"problem": "..."}             nothing could be converted at all
@@ -77,7 +78,8 @@ def run(output: BinaryIO) -> int:
     for index, file in enumerate(files):
         send({"index": index})
         try:
-            send({"index": index, "text": convert_file(Path(file))})
+            text = convert_file(Path(file), lambda percent: send({"index": index, "percent": percent}))
+            send({"index": index, "text": text})
         except HelperError as exc:
             send({"index": index, "error": str(exc)})
     return 0

@@ -2,6 +2,7 @@ import { FileUpIcon, PlusIcon, SaveIcon } from "lucide-react";
 import { toast } from "sonner";
 import { FileCard } from "@/components/file-card";
 import { Button, buttonVariants } from "@/components/ui/button";
+import { Progress } from "@/components/ui/progress";
 import { Spinner } from "@/components/ui/spinner";
 import { Viewer } from "@/components/viewer";
 import { api } from "@/lib/api";
@@ -29,14 +30,16 @@ export function FilesPage({ files }: { files: Files }) {
 
   return (
     <div className="flex h-full flex-col">
-      <header className="flex flex-wrap items-center gap-2 border-b px-6 py-3">
+      <header className="relative flex flex-wrap items-center gap-2 border-b px-6 py-3">
         <div role="status" className="mr-auto flex min-h-8 items-center gap-2 font-medium">
           {progress ? (
             <>
               <Spinner className="text-muted-foreground motion-reduce:animate-none" />
               {progress.total === 0
                 ? "Looking for documents"
-                : `Converting ${Math.min(progress.done + 1, progress.total)} of ${progress.total}`}
+                : progress.total === 1
+                  ? "Converting"
+                  : `Converting ${Math.min(progress.done + 1, progress.total)} of ${progress.total}`}
             </>
           ) : (
             [done.length > 0 && `${done.length} converted`, failed > 0 && `${failed} failed`].filter(Boolean).join(", ")
@@ -59,6 +62,7 @@ export function FilesPage({ files }: { files: Files }) {
         <Button onClick={choose}>
           <PlusIcon /> Add files
         </Button>
+        {progress && <ProgressBar {...progress} percent={list.find((file) => file.status === "reading")?.percent} />}
       </header>
       <ul
         aria-label="Files"
@@ -75,6 +79,29 @@ export function FilesPage({ files }: { files: Files }) {
         ))}
       </ul>
     </div>
+  );
+}
+
+/** Lies on the bottom edge of the header, so nothing moves when it comes and goes. */
+function ProgressBar({ done, total, percent }: { done: number; total: number; percent?: number }) {
+  // Without a number to show, the bar slides instead of standing still at zero.
+  const unknown = total === 0 || (total === 1 && percent === undefined);
+  return (
+    <Progress
+      // A new bar once there is a number, so the sliding part does not shrink back to zero.
+      key={unknown ? "sliding" : "counting"}
+      aria-label="Files converted"
+      value={unknown ? null : done + (percent ?? 0) / 100}
+      max={Math.max(total, 1)}
+      getAriaValueText={(_, value) => (value === null ? "Working" : total === 1 ? `${percent}%` : `${done} of ${total}`)}
+      className={cn(
+        "absolute inset-x-0 -bottom-px",
+        "**:data-[slot=progress-track]:rounded-none **:data-[slot=progress-track]:bg-border",
+        "**:data-[slot=progress-indicator]:rounded-r-full motion-reduce:**:data-[slot=progress-indicator]:transition-none",
+        unknown &&
+          "**:data-[slot=progress-indicator]:w-1/3 **:data-[slot=progress-indicator]:animate-slide **:data-[slot=progress-indicator]:rounded-full motion-reduce:**:data-[slot=progress-indicator]:w-full motion-reduce:**:data-[slot=progress-indicator]:animate-none motion-reduce:**:data-[slot=progress-indicator]:opacity-40",
+      )}
+    />
   );
 }
 

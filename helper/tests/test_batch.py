@@ -3,12 +3,16 @@
 import json
 import subprocess
 import sys
+import zipfile
 from pathlib import Path
 
 import pytest
 
 from doc2md_helper import batch
+from doc2md_helper.convert import convert_file
 from doc2md_helper.errors import HelperError
+
+from conftest import make_pdf
 
 ROOT = Path(__file__).parents[1]
 
@@ -35,6 +39,32 @@ def test_a_folder_and_a_bad_file(docs):
     assert results[0]["text"] == "Hello from Word café 你好"
     assert "Hello from PDF" in results[1]["text"]
     assert "error" in results[4]
+
+
+@pytest.mark.parametrize("columns", [1, 3])
+def test_pdf_reports_how_far_it_is(tmp_path, columns):
+    file = tmp_path / "long.pdf"
+    make_pdf(file, "Some text", pages=20, columns=columns)
+    process = start([file])
+    messages = [json.loads(line) for line in process.stdout]
+    assert process.wait(timeout=20) == 0
+
+    percents = [message["percent"] for message in messages if "percent" in message]
+    assert percents == sorted(set(percents))
+    assert percents[-1] == 99
+    # Plain text is read twice, and both rounds count.
+    assert len(percents) == (40 if columns == 1 else 20)
+    assert messages[-1]["text"] == convert_file(file)
+
+
+def test_pdfs_in_a_zip_do_not_report(tmp_path):
+    make_pdf(tmp_path / "a.pdf", "Some text", pages=3)
+    with zipfile.ZipFile(tmp_path / "all.zip", "w") as archive:
+        archive.write(tmp_path / "a.pdf", "a.pdf")
+        archive.write(tmp_path / "a.pdf", "b.pdf")
+    percents = []
+    assert "Some text" in convert_file(tmp_path / "all.zip", percents.append)
+    assert percents == []
 
 
 def test_stops_when_the_app_is_gone(docs):

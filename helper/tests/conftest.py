@@ -31,24 +31,28 @@ def _docx(path: Path, text: str) -> None:
         archive.writestr("word/document.xml", body)
 
 
-def _pdf(path: Path, text: str) -> None:
-    stream = f"BT /F1 18 Tf 72 720 Td ({text}) Tj ET".encode()
+def make_pdf(path: Path, text: str, pages: int = 1, columns: int = 1) -> None:
+    """The same page a number of times. With several columns it looks like a table."""
+    lines = [(72 + 150 * column, 720 - 20 * row) for row in range(columns * 4 - 3) for column in range(columns)]
+    stream = "\n".join(f"BT /F1 {18 if columns == 1 else 9} Tf {x} {y} Td ({text}) Tj ET" for x, y in lines).encode()
+    kids = b" ".join(b"%d 0 R" % (5 + number) for number in range(pages))
     objects = [
         b"<< /Type /Catalog /Pages 2 0 R >>",
-        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
-        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R "
-        b"/Resources << /Font << /F1 5 0 R >> >> >>",
+        b"<< /Type /Pages /Kids [%s] /Count %d >>" % (kids, pages),
         b"<< /Length %d >>\nstream\n%s\nendstream" % (len(stream), stream),
         b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
-    ]
+    ] + [
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 3 0 R "
+        b"/Resources << /Font << /F1 4 0 R >> >> >>"
+    ] * pages
     out, offsets = b"%PDF-1.4\n", []
     for number, body in enumerate(objects, 1):
         offsets.append(len(out))
         out += b"%d 0 obj\n%s\nendobj\n" % (number, body)
     start = len(out)
-    out += b"xref\n0 6\n0000000000 65535 f \n"
+    out += b"xref\n0 %d\n0000000000 65535 f \n" % (len(objects) + 1)
     out += b"".join(b"%010d 00000 n \n" % offset for offset in offsets)
-    out += b"trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % start
+    out += b"trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % (len(objects) + 1, start)
     path.write_bytes(out)
 
 
@@ -61,7 +65,7 @@ def docs(tmp_path: Path) -> Path:
     folder = tmp_path / "docs"
     folder.mkdir()
     _docx(folder / "letter.docx", "Hello from Word café 你好")
-    _pdf(folder / "report.pdf", "Hello from PDF")
+    make_pdf(folder / "report.pdf", "Hello from PDF")
 
     book = openpyxl.Workbook()
     book.active.append(["Fruit", "Count"])

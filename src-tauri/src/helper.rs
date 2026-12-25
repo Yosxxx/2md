@@ -22,6 +22,8 @@ pub struct Cancel(pub Notify);
 pub enum Event {
     Found(Vec<String>),
     Started(usize),
+    /// How far the file is, in percent.
+    Reading(usize, u8),
     Done(usize, String),
     Failed(usize, String),
 }
@@ -31,6 +33,7 @@ pub enum Event {
 struct Line {
     files: Option<Vec<String>>,
     index: Option<usize>,
+    percent: Option<u8>,
     text: Option<String>,
     error: Option<String>,
     problem: Option<String>,
@@ -122,6 +125,10 @@ async fn convert_all(
             let Some(index) = line.index.map(|index| base + index) else {
                 continue;
             };
+            if let Some(percent) = line.percent {
+                report(Event::Reading(index, percent));
+                continue;
+            }
             match (line.text, line.error) {
                 (Some(text), _) => report(Event::Done(index, text)),
                 (_, Some(error)) => report(Event::Failed(index, error)),

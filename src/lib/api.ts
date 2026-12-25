@@ -5,6 +5,7 @@ import { getCurrentWebview } from "@tauri-apps/api/webview";
 export type Progress =
   | { type: "found"; files: { id: number; path: string }[] }
   | { type: "started"; id: number }
+  | { type: "reading"; id: number; percent: number }
   | { type: "done"; id: number; preview: string }
   | { type: "failed"; id: number; message: string };
 

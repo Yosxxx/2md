@@ -6,6 +6,8 @@ export type FileItem = {
   id: number;
   path: string;
   status: "waiting" | "reading" | "done" | "failed";
+  /** How far it is while reading. Only long PDFs tell. */
+  percent?: number;
   /** The start of the text, once done. */
   preview?: string;
   /** Why it failed. */
@@ -52,6 +54,8 @@ export function useFiles() {
       count(0, event.files.length);
     } else if (event.type === "started") {
       change(event.id, { status: "reading" });
+    } else if (event.type === "reading") {
+      change(event.id, { percent: event.percent });
     } else if (event.type === "done") {
       finish(event.id, { status: "done", preview: event.preview });
     } else {

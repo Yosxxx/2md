@@ -38,7 +38,8 @@ export function FileCard({ file, onOpen, onRetry, onRemove }: Props) {
   const done = file.status === "done";
   const failed = file.status === "failed";
 
-  const statusLine = { waiting: "Waiting", reading: "Reading", done: "Ready", failed: "Failed" }[file.status];
+  const reading = file.percent === undefined ? "Reading" : `Reading ${file.percent}%`;
+  const statusLine = { waiting: "Waiting", reading, done: "Ready", failed: "Failed" }[file.status];
 
   return (
     <li className="relative">
@@ -71,7 +72,7 @@ export function FileCard({ file, onOpen, onRetry, onRemove }: Props) {
         </span>
         <span className="mt-auto flex flex-wrap items-center gap-x-2 gap-y-1">
           <FileTypeBadge path={file.path} />
-          <span className="text-xs leading-5 text-muted-foreground">{statusLine}</span>
+          <span className="text-xs leading-5 text-muted-foreground tabular-nums">{statusLine}</span>
         </span>
         {failed && <span className="text-xs text-destructive wrap-anywhere">{file.message}</span>}
       </button>

@@ -6,7 +6,7 @@ import os
 import queue
 import re
 import zipfile
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -36,9 +36,11 @@ def _create():
     from markitdown import ArchiveLimits, MarkItDown, PdfLimits
 
     from .fixes import EmailConverter, improve_tables
+    from .progress import watch_pages
     from .sheets import CsvConverter, SheetConverter
 
     improve_tables()
+    watch_pages()
     converter = MarkItDown(
         enable_plugins=False,
         # The defaults refuse a 300-page PDF and a Word file with a video in it. Tiny
@@ -115,8 +117,11 @@ def clean(text: str) -> str:
     return text.encode("utf-8", "replace").decode("utf-8")
 
 
-def convert_file(path: Path) -> str:
-    """Return the file's contents as Markdown, or raise HelperError."""
+def convert_file(path: Path, report: Callable[[int], None] | None = None) -> str:
+    """Return the file's contents as Markdown, or raise HelperError.
+
+    `report` is called with the percentage that is done. Only for PDFs: others are quick.
+    """
     system_path = to_system(path)
     if os.path.isdir(system_path):
         raise HelperError("This is a folder. Choose a file inside it.")
@@ -132,13 +137,16 @@ def convert_file(path: Path) -> str:
 
     with _borrow() as converter:
         from .fixes import tidy_zip
+        from .progress import report_pages
         from markitdown import ResourceLimitExceeded, StreamInfo, UnsupportedFormatException
 
         try:
             _refuse_zip_bombs(system_path)
             is_text = path.suffix.lower() in TEXT
             info = StreamInfo(charset=_text_encoding(system_path)) if is_text else None
-            text = converter.convert_local(system_path, stream_info=info).markdown
+            # Not for PDFs inside a zip file, where each one would start at zero again.
+            with report_pages(report if path.suffix.lower() == ".pdf" else None):
+                text = converter.convert_local(system_path, stream_info=info).markdown
             if path.suffix.lower() == ".zip":
                 text = tidy_zip(path, system_path, text)
         except HelperError:
