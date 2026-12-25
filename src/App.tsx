@@ -56,19 +56,24 @@ export function App() {
         ))}
       </nav>
 
-      {/* Both stay in place while hidden, so nothing is lost when switching. */}
-      <main hidden={page !== "files"} className="min-w-0 flex-1">
-        <FilesPage files={files} />
-      </main>
-      <main hidden={page !== "apps"} className="min-w-0 flex-1 overflow-y-auto">
-        <AppsPage />
-      </main>
+      <div className="relative min-w-0 flex-1">
+        {/* Both stay in place while hidden, so nothing is lost when switching. */}
+        <main hidden={page !== "files"} className="h-full">
+          <FilesPage files={files} />
+        </main>
+        <main hidden={page !== "apps"} className="h-full overflow-y-auto">
+          <AppsPage />
+        </main>
 
-      {dragging && (
-        <div className="pointer-events-none fixed inset-3 z-50 grid place-items-center rounded-xl border-2 border-dashed border-primary bg-background/90 text-2xl font-semibold tracking-tight">
-          Drop to convert
-        </div>
-      )}
+        {/* Same place and shape as the empty drop area. Solid, so its text does not mix with the page below. */}
+        {dragging && (
+          <div className="pointer-events-none absolute inset-0 z-50 bg-background p-6">
+            <div className="grid h-full place-items-center rounded-xl border-2 border-dashed border-primary text-2xl font-semibold tracking-tight">
+              Drop to convert
+            </div>
+          </div>
+        )}
+      </div>
       <Toaster position="bottom-right" />
     </div>
   );
