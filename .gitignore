@@ -24,3 +24,6 @@ src-tauri/icons/ios/
 src-tauri/icons/Square*.png
 src-tauri/icons/StoreLogo.png
 src-tauri/icons/64x64.png
+
+# local copy of the published test report
+qa-report/
