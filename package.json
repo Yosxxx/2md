@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
-    "tauri": "tauri",
+    "tauri": "node scripts/tauri.mjs",
     "helper": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-helper.ps1"
   },
   "dependencies": {

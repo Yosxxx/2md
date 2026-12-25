@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Item, ItemActions, ItemContent, ItemDescription, ItemMedia, ItemTitle } from "@/components/ui/item";
 import { Spinner } from "@/components/ui/spinner";
 import { api, fileName, type AiApp, type Settings } from "@/lib/api";
+import { hideUser, isUserFolder } from "@/lib/private";
 import { cn } from "@/lib/utils";
 
 const statusText: Record<AiApp["status"], string> = {
@@ -78,7 +79,7 @@ export function AppsPage() {
       setChanged((ids) => [...ids.filter((id) => id !== app.id), app.id]);
     });
 
-  const example = `Find the newest document in my ${folders?.[0] ? fileName(folders[0]) || folders[0] : "Documents"} folder and summarize it.`;
+  const example = `Find the newest document in my ${folders?.[0] && !isUserFolder(folders[0]) ? fileName(folders[0]) || folders[0] : "Documents"} folder and summarize it.`;
 
   return (
     <>
@@ -123,14 +124,14 @@ export function AppsPage() {
                   <FolderIcon className="size-4 text-muted-foreground" />
                 </ItemMedia>
                 <ItemContent className="min-w-0">
-                  <ItemTitle className="line-clamp-none wrap-anywhere">{fileName(folder) || folder}</ItemTitle>
-                  <ItemDescription className="line-clamp-none text-[0.8125rem] wrap-anywhere">{folder}</ItemDescription>
+                  <ItemTitle className="line-clamp-none wrap-anywhere">{isUserFolder(folder) ? "Your user folder" : fileName(folder) || folder}</ItemTitle>
+                  <ItemDescription className="line-clamp-none text-[0.8125rem] wrap-anywhere">{hideUser(folder)}</ItemDescription>
                 </ItemContent>
                 <ItemActions>
                   <Button
                     variant="ghost"
                     size="icon-sm"
-                    aria-label={`Remove ${folder}`}
+                    aria-label={`Remove ${hideUser(folder)}`}
                     title="Remove"
                     onClick={() => run(folder, async () => showFolders(await api.removeFolder(folder)))}
                   >
@@ -156,7 +157,7 @@ export function AppsPage() {
               <ItemContent className="min-w-0">
                 <ItemTitle className="line-clamp-none wrap-anywhere">{app.name}</ItemTitle>
                 <ItemDescription className={cn("line-clamp-none text-[0.8125rem] wrap-anywhere", app.problem && "text-destructive")}>
-                  {app.problem ?? statusText[app.status]}
+                  {app.problem ? hideUser(app.problem) : statusText[app.status]}
                   {changed.includes(app.id) && !app.problem && `. ${app.nextStep}`}
                 </ItemDescription>
               </ItemContent>
@@ -180,9 +181,12 @@ export function AppsPage() {
                 Manual setup for other apps
               </summary>
               <div className="mt-3 grid grid-cols-[minmax(0,1fr)] gap-3">
-                <p>Most AI apps that support MCP accept this in their settings file. Restart the app afterwards.</p>
+                <p>
+                  Most AI apps that support MCP accept this in their settings file. Restart the app afterwards. The name of your
+                  user folder is hidden here, but it is in the copy, because the AI app needs it.
+                </p>
                 <pre className="overflow-x-auto rounded-lg border bg-muted p-3 font-mono text-xs text-foreground select-text">
-                  {manual}
+                  {hideUser(manual)}
                 </pre>
                 <Button variant="outline" className="justify-self-start" onClick={() => copy(manual)}>
                   <CopyIcon /> Copy setup

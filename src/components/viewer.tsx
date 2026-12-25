@@ -5,6 +5,7 @@ import { gutter } from "@/components/page";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { api, fileName, fileType } from "@/lib/api";
+import { hideUser } from "@/lib/private";
 import { copyFile, saveFile, type FileItem } from "@/lib/use-files";
 import { cn } from "@/lib/utils";
 
@@ -47,7 +48,7 @@ export function Viewer({ file, onClose }: { file: FileItem; onClose: () => void 
           <Button variant="ghost" size="icon" aria-label="Back to files" title="Back to files" onClick={onClose}>
             <ArrowLeftIcon />
           </Button>
-          <h1 ref={heading} tabIndex={-1} title={file.path} className="truncate font-medium outline-none">
+          <h1 ref={heading} tabIndex={-1} title={hideUser(file.path)} className="truncate font-medium outline-none">
             {name}
           </h1>
           <FileTypeBadge path={file.path} />

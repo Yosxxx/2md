@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Viewer } from "@/components/viewer";
 import { api } from "@/lib/api";
 import type { View } from "@/lib/preferences";
+import { hideUser } from "@/lib/private";
 import type { Files } from "@/lib/use-files";
 import { cn } from "@/lib/utils";
 
@@ -23,7 +24,7 @@ export function FilesPage({ files, view }: { files: Files; view: View }) {
   const saveAll = async () => {
     try {
       const folder = await api.saveAll(done.map((file) => file.id));
-      if (folder) toast.success(`Saved ${done.length} files`, { description: folder });
+      if (folder) toast.success(`Saved ${done.length} files`, { description: hideUser(folder) });
     } catch (error) {
       toast.error(String(error));
     }

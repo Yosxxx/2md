@@ -1,6 +1,13 @@
 /** The commands in src-tauri/src/lib.rs. */
-import { Channel, invoke } from "@tauri-apps/api/core";
+import { Channel, invoke as call, type InvokeArgs } from "@tauri-apps/api/core";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
+import { hideUser } from "./private";
+
+/** Messages about problems can contain paths. */
+const invoke = <T>(command: string, args?: InvokeArgs) =>
+  call<T>(command, args).catch((error: unknown): never => {
+    throw hideUser(String(error));
+  });
 
 export type Progress =
   | { type: "found"; files: { id: number; path: string }[] }
