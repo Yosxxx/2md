@@ -292,7 +292,7 @@ marked screenshots as evidence to collect, fix what they find, and repeat.
 
 ## Git
 
-- Work on `development`. Never commit to `main` or merge into it unless asked.
+- There is one branch, `main`. It is public, so commit and push only when asked, and only what builds and passes its tests.
 - One commit per feature or fix, with a `feat:`, `fix:`, `docs:` or `chore:` prefix.
 - Do not commit build output, `src-tauri/helper/` or `qa-report/`.
 
