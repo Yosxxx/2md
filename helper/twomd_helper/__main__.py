@@ -34,14 +34,15 @@ def main(argv: list[str] | None = None) -> int:
     commands.add_parser("batch", help="convert the files listed on stdin (used by the app)")
 
     mcp = commands.add_parser("mcp", help="run the MCP server on stdin/stdout")
-    mcp.add_argument("--settings", type=Path, required=True)
+    # Not used any more, but AI apps that were connected by 2md 0.1.0 still send it.
+    mcp.add_argument("--settings", help=argparse.SUPPRESS)
 
     args = parser.parse_args(argv)
 
     if args.command == "mcp":
         from .server import create_server
 
-        create_server(args.settings).run()
+        create_server().run()
         # The app that started us is gone. Do not finish work nobody will read.
         sys.stdout.flush()
         os._exit(0)

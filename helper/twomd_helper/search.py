@@ -1,4 +1,4 @@
-"""Finds documents in the allowed folders, so people can say "my latest invoice"."""
+"""Finds documents on this computer, so people can say "my latest invoice"."""
 
 import heapq
 import os
@@ -8,6 +8,7 @@ from datetime import datetime, timedelta
 from fnmatch import fnmatchcase
 from pathlib import Path
 
+from .access import is_private
 from .convert import clean
 from .paths import to_display, to_system
 
@@ -15,18 +16,14 @@ DOCUMENTS = {
     ".pdf", ".docx", ".xlsx", ".xls", ".pptx", ".msg", ".epub", ".html", ".htm",
     ".csv", ".tsv", ".json", ".xml", ".txt", ".md", ".ipynb", ".zip",
 }  # fmt: skip
-# Files that programs keep for themselves. They would crowd out real documents.
-SKIPPED = {"appdata", "node_modules", "__pycache__"}
 MAX_RESULTS = 50
 MAX_SECONDS = 10
 
 
 def _skip(root: str, folder: str) -> bool:
-    if folder.startswith((".", "$")) or folder.lower() in SKIPPED:
-        return True
     # os.walk does not follow symbolic links, but it does follow Windows junctions,
-    # which could lead out of the allowed folders.
-    return os.path.isjunction(os.path.join(root, folder))
+    # which could lead to a private place.
+    return is_private(folder) or os.path.isjunction(os.path.join(root, folder))
 
 
 def walk_documents(
@@ -42,7 +39,7 @@ def walk_documents(
         subfolders[:] = [folder for folder in subfolders if not _skip(root, folder)]
         for file in files:
             # Office keeps "~$" lock files next to documents that are open.
-            if os.path.splitext(file)[1].lower() in DOCUMENTS and not file.startswith("~$"):
+            if os.path.splitext(file)[1].lower() in DOCUMENTS and not file.startswith((".", "~$")):
                 yield to_display(os.path.join(root, file))
 
 
@@ -78,7 +75,7 @@ def find_files(folders: list[Path], name: str = "") -> str:
                     info = os.stat(to_system(path))
                 except OSError:
                     continue
-                # The key removes repeats when one allowed folder is inside another.
+                # The key removes repeats when one folder is inside another.
                 found[os.path.normcase(path)] = (info.st_mtime, info.st_size, path)
     except TimeoutError:
         notes.append("[The search was stopped because it took too long, so some files may be missing.]")
@@ -94,5 +91,5 @@ def find_files(folders: list[Path], name: str = "") -> str:
             notes.insert(0, f"[{len(found)} documents match. These are the newest {len(newest)}.]")
     else:
         what = f'No documents match "{name}".' if words else "No documents were found."
-        lines = [f"{what} Allowed folders: " + "; ".join(str(folder) for folder in folders)]
+        lines = [f"{what} Searched in: " + "; ".join(str(folder) for folder in folders)]
     return clean("\n".join(lines + notes))

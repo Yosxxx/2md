@@ -1,41 +1,45 @@
-"""Decides which files AI apps may read.
+"""Decides which files AI apps may read: documents on the drives of this computer.
 
-The app writes the allowed folders to a settings file. It is read again on every
-request, so a change in the app takes effect without restarting anything.
+Nothing has to be set up. Private places are refused: hidden folders, AppData, where browsers
+keep passwords, and the folders of Windows and of programs.
 """
 
-import json
+import ctypes
 import os
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 from urllib.request import url2pathname
 
-from . import APP_NAME
 from .errors import HelperError
 from .paths import to_display, to_system
 
-NO_FOLDERS = (
-    f"No folders are allowed yet. Ask the user to open {APP_NAME} and add a folder "
-    "that AI apps may read."
-)
+# Not documents of a person. They would also crowd out the real ones in a search.
+PRIVATE = {
+    "appdata", "node_modules", "__pycache__",
+    "windows", "program files", "program files (x86)", "programdata", "system volume information", "recovery",
+}  # fmt: skip
+
+REMOVABLE, FIXED = 2, 3
 
 
-def load_allowed_folders(settings_path: Path) -> list[Path]:
-    try:
-        # utf-8-sig also accepts the BOM that Notepad and PowerShell can add.
-        data = json.loads(settings_path.read_text(encoding="utf-8-sig"))
-    except FileNotFoundError:
-        return []
-    except (OSError, ValueError) as exc:
-        raise HelperError(
-            f"The {APP_NAME} settings could not be read. Open {APP_NAME} to fix them."
-        ) from exc
+def is_private(name: str) -> bool:
+    """A file or folder that AI apps never see."""
+    return name.startswith((".", "$")) or name.lower() in PRIVATE
 
-    folders = data.get("allowedFolders", []) if isinstance(data, dict) else []
-    if not isinstance(folders, list):
-        return []
-    # An entry without a drive would depend on where this program was started.
-    return [Path(f) for f in folders if isinstance(f, str) and Path(f).is_absolute()]
+
+def places() -> list[Path]:
+    """Where to look for documents: the user folder first, then the other drives.
+
+    TWOMD_HOME replaces all of them, so tests stay inside their own folder.
+    """
+    test_home = os.environ.get("TWOMD_HOME")
+    if test_home:
+        return [Path(test_home)]
+    home = Path.home()
+    # Asking for the type does not contact a network drive. Reading from it would.
+    kind = ctypes.windll.kernel32.GetDriveTypeW
+    drives = [Path(drive) for drive in os.listdrives() if kind(drive) in (REMOVABLE, FIXED)]
+    return [home, *(drive for drive in drives if drive.drive.lower() != home.drive.lower())]
 
 
 def parse_location(location: str) -> Path:
@@ -61,30 +65,36 @@ def parse_location(location: str) -> Path:
     return path
 
 
-def _inside(path: Path, folders: list[Path]) -> bool:
-    return any(path.is_relative_to(folder) for folder in folders)
-
-
 def _real(path: str | Path) -> Path:
     return Path(to_display(os.path.realpath(to_system(path))))
 
 
+def _allowed(path: Path, folders: list[Path]) -> bool:
+    for folder in folders:
+        if path.is_relative_to(folder):
+            names = path.relative_to(folder).parts
+            # A colon opens a hidden part of a file or folder, and hides its real name.
+            return not any(is_private(name) or ":" in name for name in names)
+    return False
+
+
 def check_allowed(path: Path, folders: list[Path]) -> Path:
-    """Return the real path if it is inside an allowed folder, or raise HelperError."""
+    """Return the real path if AI apps may read it, or raise HelperError."""
     path = Path(to_display(os.path.abspath(path)))
-    allowed = [_real(folder) for folder in folders]
+    folders = [_real(folder) for folder in folders]
+    # The same words for files that exist and files that do not.
     denied = HelperError(
-        f"{path} is outside the folders AI apps may read. Allowed folders: "
-        + "; ".join(str(folder) for folder in folders)
-        + f". The user can add more in {APP_NAME}."
+        f"{path} cannot be read by AI apps. Only documents in the user folder and on other drives of this "
+        "computer can. Hidden folders, AppData and network drives are private. The user can copy the file "
+        "to Documents."
     )
 
     # Looking up a network path such as \\server\share already contacts that server,
     # so compare its text first.
-    if path.drive.startswith("\\\\") and not _inside(path, folders + allowed):
+    if not any(path.drive.lower() == folder.drive.lower() for folder in folders):
         raise denied
-    # Follow links, so a shortcut inside an allowed folder cannot lead out.
+    # Follow links, so a shortcut cannot lead to a private place.
     real = _real(path)
-    if not _inside(real, allowed):
+    if not _allowed(real, folders):
         raise denied
     return real

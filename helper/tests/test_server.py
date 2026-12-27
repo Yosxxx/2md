@@ -1,6 +1,7 @@
 """Talks to the real server process, the way Claude does."""
 
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -13,10 +14,10 @@ ROOT = Path(__file__).parents[1]
 
 
 class Client:
-    def __init__(self, settings: Path):
+    def __init__(self, home: Path, *arguments: str):
         self.process = subprocess.Popen(
-            [sys.executable, "run.py", "mcp", "--settings", str(settings)],
-            cwd=ROOT, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+            [sys.executable, "run.py", "mcp", *arguments],
+            cwd=ROOT, env={**os.environ, "TWOMD_HOME": str(home)}, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
         )
         self.id = 0
         self.request("initialize", {
@@ -47,8 +48,8 @@ class Client:
 
 
 @pytest.fixture
-def client(settings):
-    client = Client(settings)
+def client(docs):
+    client = Client(docs)
     yield client
     client.process.stdin.close()
     client.process.wait(timeout=20)
@@ -70,15 +71,16 @@ def test_finds_a_file_and_then_reads_it(client, docs):
 def test_errors_reach_claude_in_plain_words(client, docs, tmp_path):
     (tmp_path / "secret.txt").write_text("secret")
     failed, message = client.convert(path=str(tmp_path / "secret.txt"))
-    assert failed and "outside the folders" in message
+    assert failed and "cannot be read by AI apps" in message
     failed, message = client.convert(path=str(docs / "nope.pdf"))
     assert failed and "File not found" in message
 
 
-def test_folder_changes_apply_without_a_restart(client, settings, docs):
-    settings.write_text('{"allowedFolders": []}')
-    failed, message = client.convert(path=str(docs / "letter.docx"))
-    assert failed and "No folders are allowed" in message
+def test_apps_that_were_connected_by_the_first_version_still_work(docs, tmp_path):
+    client = Client(docs, "--settings", str(tmp_path / "settings.json"))
+    assert client.convert(path=str(docs / "letter.docx")) == (False, "Hello from Word café 你好")
+    client.process.stdin.close()
+    client.process.wait(timeout=20)
 
 
 def test_long_documents_come_in_parts(client, docs):

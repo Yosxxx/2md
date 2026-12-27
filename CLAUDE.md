@@ -12,16 +12,15 @@ with a digit, so in code it is `twomd`.
 ```
 src/          window: React 19, Tailwind 4, shadcn/ui (base-ui), Vite
   | Tauri commands (src/lib/api.ts <-> src-tauri/src/lib.rs)
-src-tauri/    app: Rust, Tauri 2. Settings, results, connecting AI apps, installer
+src-tauri/    app: Rust, Tauri 2. Results, connecting AI apps, installer
   | starts 2md-helper.exe batch (JSON lines on stdin/stdout)
 helper/       converter: Python 3.12, MarkItDown + MCP SDK, packed with PyInstaller
-  ^ starts 2md-helper.exe mcp --settings FILE
+  ^ starts 2md-helper.exe mcp
 AI apps       Claude Desktop, Claude Code, Codex, Antigravity, VS Code (Copilot), Cursor
 ```
 
 AI apps start the helper themselves, so the window does not have to be open. The app and the MCP server
-share only `%USERPROFILE%\.2md\settings.json` (the allowed folders), which the server reads again on
-every request.
+share no settings: the server decides by itself which files it may read (`access.py`).
 
 ### Where things are
 
@@ -30,7 +29,7 @@ every request.
 | `helper/twomd_helper/convert.py` | `convert_file`: one file to Markdown. Text encodings, size limits, all user-facing errors |
 | `helper/twomd_helper/sheets.py` | Our own Excel and CSV converters |
 | `helper/twomd_helper/fixes.py` | Corrections to MarkItDown: tables, emails, zip files |
-| `helper/twomd_helper/progress.py` | How far a PDF is, page by page |
+| `helper/twomd_helper/pdf.py` | Reads PDFs with liteparse |
 | `helper/twomd_helper/batch.py` | Many files or folders for the window. The protocol is in its docstring |
 | `helper/twomd_helper/server.py` | MCP tools `convert_to_markdown` and `find_files` |
 | `helper/twomd_helper/access.py` | **Security:** which files AI apps may read |
@@ -60,8 +59,8 @@ every request.
 2. Refuse zip bombs. Word, Excel, PowerPoint and EPUB files are zip files too, so this looks at all of them.
 3. For the types in `TEXT`, find the encoding ourselves and pass it on: UTF-16, UTF-8, the code page of this
    computer, cp1252, then a guess by `charset_normalizer`. MarkItDown's own guess is often wrong.
-4. Convert with MarkItDown, plugins off. Our converters (`SheetConverter`, `CsvConverter`, `EmailConverter`)
-   have priority -1, so they are tried before the built-in ones.
+4. Convert with MarkItDown, plugins off. Our converters (`PdfReader`, `SheetConverter`, `CsvConverter`,
+   `EmailConverter`) have priority -1, so they are tried before the built-in ones.
 5. For zip files, hide the private folder path and list what was skipped (`tidy_zip`).
 6. No text is an error, because it usually means a scan. Broken characters are replaced (`clean`).
 
@@ -73,8 +72,10 @@ Good to know:
   from a program that never calculates them has empty cells there.
 - CSV: a `sep=;` line wins, otherwise the separator (`,` `;` tab `|`) that gives the most even columns.
 - `fixes.py` depends on MarkItDown internals: the private class `_CustomMarkdownify` and the headings
-  `## Content` and `## File: `. `progress.py` wraps two private functions of its PDF converter. Run all tests
-  after updating MarkItDown.
+  `## Content` and `## File: `. Run all tests after updating MarkItDown.
+- PDFs: `liteparse` finds spaces, headings, lists and tables. MarkItDown's own converter glues words together when any
+  page has a table, so it only gets a try when liteparse fails. Tables with merged headings come as HTML, which the
+  viewer hides, so `plain_tables` turns them into Markdown. Keep OCR off: it can use models from the internet.
 
 ### Converting in the window
 
@@ -94,17 +95,17 @@ list changes  <- Progress (found, started, reading, done, failed) <- Event <- on
 - `save_all` never replaces a file: `report.md`, then `report (2).md`. `save_one` writes where the user
   said in the Windows dialog.
 - A single converted file opens by itself. Converting a file again replaces the old one when it finishes.
-- The line below the heading counts the files. Each file has its own bar while it is read: it fills when the helper
-  sends a percentage (only PDFs do, see `progress.py`), and slides when it does not.
+- The line below the heading counts the files. Each file has its own bar while it is read: it slides while
+  the helper works, and fills when the helper sends a `percent`. Nothing sends one now, but reading scans will.
 - Very long documents are cut in the viewer only. Copy and Save always use the whole text.
 
 ### The MCP server
 
-Started as `2md-helper.exe mcp --settings FILE`. Both tools return plain text and are marked read-only.
+Started as `2md-helper.exe mcp`. Apps that were connected by 0.1.0 also send `--settings FILE`, which is ignored. Both tools return plain text and are marked read-only.
 
 | Tool | What it does |
 | --- | --- |
-| `find_files(name="")` | Lists documents in the allowed folders, newest first. Every word must be in the file name. `*` and `?` must match the whole name, as in `*.pdf` |
+| `find_files(name="")` | Lists documents in the user folder and on other drives, newest first. Every word must be in the file name. `*` and `?` must match the whole name, as in `*.pdf` |
 | `convert_to_markdown(path, offset=0)` | One document. Long ones come in parts, and each part ends with the `offset` for the next |
 
 - `path` is a full path or a `file:` link. Web links and links to other computers are refused.
@@ -112,8 +113,9 @@ Started as `2md-helper.exe mcp --settings FILE`. Both tools return plain text an
 - The last few results are kept, so reading in parts converts once. Two requests for the same file share
   one conversion.
 - A cancelled request is abandoned, but its conversion runs on in the background.
-- Folder walks skip names that start with `.` or `$`, `AppData`, `node_modules`, `__pycache__`, junctions, and
-  the `~$` files of Office.
+- AI apps may read documents in the user folder and on other fixed or removable drives, without any setup. Refused:
+  names that start with `.` or `$`, `AppData`, Windows and program folders (`PRIVATE`), and network drives.
+- Folder walks skip the same places, junctions, and the `~$` files of Office.
 - The descriptions of the tools are what the AI reads to choose one. Treat them as part of the product.
 
 ### Connecting AI apps
@@ -138,8 +140,6 @@ Started as `2md-helper.exe mcp --settings FILE`. Both tools return plain text an
 
 | File | What for |
 | --- | --- |
-| `~\.2md\settings.json` | `{"allowedFolders": [...]}`. Keys from newer versions are kept |
-| `~\.2md\settings.damaged.json` | The unreadable settings, after "Start with an empty list" |
 | `~\.2md\reconnect.json` | Apps to connect again after an update. Ignored when older than an hour |
 | `<settings file>.bak-2md` | The settings of an AI app before our last change. Removed by the uninstaller |
 
@@ -198,7 +198,7 @@ helper\.venv\Scripts\python helper\run.py convert FILE    # one file, straight f
 ### Privacy and safety
 - Files stay on the computer. Never add a converter that contacts the internet. MarkItDown's audio,
   YouTube and Azure extras are left out for this reason.
-- The MCP server reads only files inside the allowed folders, and never reveals names from outside. Every
+- The MCP server never reads private places (`is_private`), and answers the same whether a private file exists or not. Every
   path goes through `check_allowed`, which follows links first. Network paths are compared as text before
   anything touches them. Folder walks skip junctions. Any change here needs tests that try to get out.
 - MCP tools only read. They never write files.
@@ -258,6 +258,8 @@ through `blocking`. Errors are a `String` that the user sees. Our own commands n
 **A new logo:** change `app-icon.svg`, then run `npx tauri icon app-icon.svg`. The thin light edge keeps the navy tile
 visible on a dark taskbar.
 
+**Pictures in the README** (`docs/images/`): take them again when the window changes, with made-up files only.
+
 **A new version:** change the number in `package.json`, `tauri.conf.json`, `Cargo.toml` and
 `helper/twomd_helper/__init__.py`. Then add it at the top of `CHANGELOG.md`, which people read under Settings.
 
@@ -294,15 +296,32 @@ marked screenshots as evidence to collect, fix what they find, and repeat.
 
 - Work on `development`. `main` is for finished versions: never commit to it or merge into it unless asked. Both are public,
   so commit and push only when asked, and only what builds and passes its tests.
+- For each version, branch off `development` (for example `feat/pdf-liteparse`) and open a pull request into `development`.
+  After it has been tested there, a pull request from `development` into `main` comes last.
 - One commit per feature or fix, with a `feat:`, `fix:`, `docs:` or `chore:` prefix.
+- Versions follow semantic versioning. Below 1.0.0, a new feature or a big change raises the middle number and a fix the
+  last one. 1.0.0 is the first version that is finished, tested and signed.
+- Tag each version (`v0.1.0`). Tag the last version with Tauri before it is replaced, and the
+  first one that is fully on GPUI.
 - Do not commit build output, `src-tauri/helper/` or `qa-report/`.
+
+## Plan
+
+Core features come first, the new window last.
+
+1. 0.2.0: PDFs with liteparse, and nothing to set up before AI apps can read documents.
+2. 0.3.0: the converter in Rust, without Python. Better Word, PowerPoint and Excel, and reading scans.
+3. 0.4.0: the window in GPUI, without Tauri. It must look the same as the Tauri window: layout, colours, glass, light and
+   dark, list and tiles. Compare screenshots of both, side by side, before Tauri is removed.
+4. 1.0.0: everything tested, and a signed installer.
 
 ## Not done yet
 
+- PDFs: about 1 in 20 tables comes out split or in the wrong place, and small headings can be missed (60 generated reports:
+  81 of 85 tables, 153 of 179 headings).
 - QA round 2. Round 1 found 55 problems, all with a fix, but 20 fixes are not confirmed by a tester. The report
   is in `qa-report/index.html`, on this computer only.
 - Scans, images (OCR), audio and video.
-- Dense PDFs are slow: about a minute for 300 pages.
 - The installer has not been run, and is not signed, so Windows may show a warning.
 - No real chat has been tried in any of the AI apps. Cursor's settings location is not confirmed by its
   own documentation.
@@ -313,5 +332,5 @@ marked screenshots as evidence to collect, fix what they find, and repeat.
 
 ## Licences
 
-MarkItDown is MIT. Keep `LICENSES/` complete, and do not use the names or logos of Microsoft or Anthropic
+MarkItDown is MIT and liteparse is Apache 2.0. Keep `LICENSES/` complete, and do not use the names or logos of Microsoft or Anthropic
 as if this were their product.

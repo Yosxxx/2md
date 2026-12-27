@@ -15,7 +15,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 
 from . import APP_NAME, __version__
-from .access import NO_FOLDERS, check_allowed, load_allowed_folders, parse_location
+from .access import check_allowed, parse_location, places
 from .convert import convert_file
 from .errors import HelperError
 from .paths import to_system
@@ -32,25 +32,18 @@ Version = tuple[int, int]
 
 
 class DocumentReader:
-    def __init__(self, settings_path: Path):
-        self._settings_path = settings_path
+    def __init__(self):
         self._lock = threading.Lock()
         # Keeps recent results, so reading a long file in parts converts it once.
         self._recent: OrderedDict[Path, tuple[Version, Future[str]]] = OrderedDict()
         # The version of each long file whose first part was sent.
         self._started: dict[Path, Version] = {}
 
-    def _folders(self) -> list[Path]:
-        folders = load_allowed_folders(self._settings_path)
-        if not folders:
-            raise HelperError(NO_FOLDERS)
-        return folders
-
     def find(self, name: str) -> str:
-        return search_files(self._folders(), name)
+        return search_files(places(), name)
 
     def read(self, location: str, offset: int = 0) -> str:
-        path = check_allowed(parse_location(location), self._folders())
+        path = check_allowed(parse_location(location), places())
         try:
             info = os.stat(to_system(path))
         except OSError as exc:
@@ -100,9 +93,9 @@ class DocumentReader:
         return text
 
 
-def create_server(settings_path: Path) -> MCPServer:
+def create_server() -> MCPServer:
     server = MCPServer(APP_NAME, version=__version__)
-    reader = DocumentReader(settings_path)
+    reader = DocumentReader()
     limiter = anyio.CapacityLimiter(MAX_AT_ONCE)
     read_only = ToolAnnotations(readOnlyHint=True, openWorldHint=False)
 
@@ -123,7 +116,7 @@ def create_server(settings_path: Path) -> MCPServer:
 
         Use this instead of reading PDF or Office files directly. Works with PDF, Word,
         Excel, PowerPoint, Outlook .msg, EPUB, HTML, CSV, JSON, XML, ZIP and text files.
-        Only folders the user allowed can be read.
+        Files in hidden or system folders and on network drives cannot be read.
 
         Args:
             path: Full path to the file, for example C:\\Users\\me\\report.pdf.
@@ -136,7 +129,7 @@ def create_server(settings_path: Path) -> MCPServer:
     async def find_files(name: str = "") -> str:
         """List documents on the user's computer, newest first, with their full paths.
 
-        Searches the folders the user allowed and everything inside them.
+        Searches the user folder (Documents, Downloads, Desktop and more) and other drives.
 
         Args:
             name: Words from the file name, for example "invoice march" or "*.pdf".

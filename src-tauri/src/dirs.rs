@@ -43,8 +43,8 @@ pub fn has_own_folder(variable: &str) -> bool {
     test_home().is_some() || from_env(variable).is_some()
 }
 
-/// In the profile and not in AppData: Windows shows packaged apps such as Claude
+/// Our own files. In the profile and not in AppData: Windows shows packaged apps such as Claude
 /// Desktop a private copy of AppData, so the two could disagree about its contents.
-pub fn settings_file() -> Option<PathBuf> {
-    home().map(|home| home.join(".2md").join("settings.json"))
+pub fn own() -> Option<PathBuf> {
+    home().map(|home| home.join(".2md"))
 }

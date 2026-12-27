@@ -15,9 +15,12 @@ try {
     # A folder and not one big .exe: a single file unpacks itself on every start,
     # which is slow and looks suspicious to antivirus programs.
     & $python -m PyInstaller run.py --name 2md-helper --onedir --console --noconfirm `
-        --collect-data magika --log-level WARN `
+        --collect-data magika --collect-binaries liteparse --collect-submodules liteparse --log-level WARN `
         --exclude-module tkinter --exclude-module matplotlib --exclude-module IPython --exclude-module pytest
     if ($LASTEXITCODE -ne 0) { throw "PyInstaller failed." }
+    # Loads every converter, so this fails when PyInstaller left something out.
+    & "dist\2md-helper\2md-helper.exe" convert (Join-Path $root "CHANGELOG.md") | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw "The packed helper does not work." }
 } finally {
     Pop-Location
 }

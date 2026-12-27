@@ -2,12 +2,18 @@
 
 Turn documents into Markdown, for you and for your AI apps.
 
+![A PDF report in 2md, turned into headings, text and a table](docs/images/document.webp)
+
+| Convert many files at once | Light or dark | Connect your AI apps |
+| --- | --- | --- |
+| ![The list of converted files](docs/images/files.webp) | ![The same list in the dark look](docs/images/dark.webp) | ![The page to connect AI apps](docs/images/connect.webp) |
+
 - **In the window:** drop in files or a whole folder, look at the result, then copy or save the Markdown.
-- **In AI apps:** choose which folders they may read, click Connect, and ask your AI to find or read a file.
+- **In AI apps:** click Connect, and ask your AI to find or read a file.
   Works with Claude Desktop, Claude Code, Codex, Antigravity, VS Code (GitHub Copilot) and Cursor. Other
   apps that support MCP can use the manual setup shown in the window.
 
-The converting is done by Microsoft's
+PDFs are read by [liteparse](https://github.com/run-llama/liteparse), and most other files by Microsoft's
 [MarkItDown](https://github.com/microsoft/markitdown). This project is not made by or connected to
 Microsoft or Anthropic.
 
@@ -26,12 +32,13 @@ start it by themselves, so the window does not have to be open.
 
 Two tools, on the MCP server `2md-desktop`:
 
-- `find_files` lists documents in the allowed folders, newest first.
+- `find_files` lists documents in your user folder and on other drives, newest first.
 - `convert_to_markdown` returns one document as Markdown. Long documents come in parts.
 
 ## What they can read
 
-- Only files in the folders you add in the app, and the folders inside them. None by default.
+- All documents in your user folder and on other drives, so only connect AI apps you trust.
+- Not hidden folders, AppData (where browsers keep passwords), Windows and program folders, or network drives.
 - Only files on this computer. Web links are refused.
 - The text an AI app reads is sent to that app. Files you convert in the window are not sent anywhere.
 
@@ -62,6 +69,6 @@ real settings of any AI app.
 
 ## Files it keeps
 
-- `%USERPROFILE%\.2md\settings.json`: the folders AI apps may read.
+- `%USERPROFILE%\.2md\reconnect.json`: only during an update, the apps to connect again afterwards.
 - `*.bak-2md` next to the settings of each connected app: a copy from just before the last change.
   Uninstalling removes these.
