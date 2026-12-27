@@ -18,13 +18,21 @@ PDFs are read by [liteparse](https://github.com/run-llama/liteparse), Office fil
 [PP-OCR](https://github.com/PaddlePaddle/PaddleOCR). This project is not made by or connected to
 Microsoft or Anthropic.
 
+## Install it
+
+Download the installer from the [releases](https://github.com/Yosxxx/2md/releases) and open it. It is for Windows, 64-bit, and
+needs no administrator. It is not signed yet, so Windows may show a warning: see the
+[code signing policy](docs/code-signing-policy.md).
+
+To remove 2md, use Installed apps in the settings of Windows. That also disconnects your AI apps.
+
 ## How it fits together
 
 | Folder | What it does |
 | --- | --- |
 | `app/` | The window (Rust, [GPUI](https://gpui.rs)): files, settings, connecting AI apps |
 | `helper/` | The converter and the MCP server (Rust) |
-| `installer/` | The installer (NSIS) |
+| `installer/` | The installer (NSIS), and what may be signed |
 
 AI apps start the helper by themselves, so the window does not have to be open.
 
@@ -73,3 +81,13 @@ real settings of any AI app.
 - `%USERPROFILE%\.2md\reconnect.json`: only during an update, the apps to connect again afterwards.
 - `*.bak-2md` next to the settings of each connected app: a copy from just before the last change.
   Uninstalling removes these.
+
+## Code signing policy
+
+Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by
+[SignPath Foundation](https://signpath.org). 2md is not accepted yet, so the installers are not signed. The
+[whole policy](docs/code-signing-policy.md) says who approves a version, what is signed, and what 2md does with your data.
+
+## Licence
+
+[MIT](LICENSE). The licences of the libraries inside 2md are in [LICENSES](LICENSES).

@@ -51,6 +51,7 @@ share no settings: the server decides by itself which files it may read (`access
 | `app/src/system.rs` | Questions for Windows: size of text, and whether the app is open already |
 | `app/assets/` | Fonts, icons and pictures. All of them end up inside the program |
 | `installer/2md.nsi` | Installer: stop the helper, disconnect, reconnect |
+| `installer/signpath/` | What SignPath may sign. Has to be pasted there after a change |
 | `CHANGELOG.md`, `app/src/changelog.rs` | What is new, shown under Settings |
 
 ## How it works
@@ -197,8 +198,8 @@ app\helper\2md-helper.exe convert FILE        # one file
 npm run licenses                               # after changing a library
 ```
 
-- `npm run installer` signs everything when `TWOMD_SIGN` is set to what `signtool sign` needs to choose the certificate, for
-  example `/sha1 FINGERPRINT`. Never put a certificate or its password in the project.
+- `npm run installer` can sign with a certificate on this computer: `TWOMD_SIGN`, for example `/sha1 FINGERPRINT`. Set it in
+  PowerShell, because Git Bash changes the `/`. Never put a certificate or its password in the project.
 - `npm run helper` downloads the models, ONNX Runtime and PDFium once, and checks their fingerprints. Run it before the
   first build of the app, and **again after every change in `helper/`**.
 - The first build of the app takes about 10 minutes, because of GPUI. After that it is half a minute.
@@ -207,6 +208,17 @@ npm run licenses                               # after changing a library
 - `ort` must stay on the version that `oar-ocr` was written for, and `liteparse` is pinned: a new one can change what
   comes out. After updating one, compare the results of many real documents.
 - The stress tests need Python, but nothing that is shipped does.
+
+### Signing on GitHub
+
+`.github/workflows/installer.yml` tests every pull request and builds the installer. For a tag it also makes a draft of a
+release, which a person publishes. With the variable `SIGNPATH_ORGANIZATION_ID` and the secret `SIGNPATH_API_TOKEN`, SignPath
+signs in two rounds: our programs and the uninstaller (`target/release/to-sign`), then the installer that is made again around
+them (`TWOMD_SIGNED`). A person approves both in SignPath.
+
+What [SignPath Foundation](https://signpath.org/terms) asks: only sign our own programs, never libraries of others; every
+program has the product name `2md` and the version; the README and every release link to the "Code signing policy"; everything
+in the app is open source; two-factor sign-in for everyone.
 
 ## Rules that must not break
 
@@ -355,15 +367,16 @@ Every version goes through the same steps, and then the next one starts:
 2. 0.3.0, done: the converter in Rust. Better Word, PowerPoint and Excel, and reading scans. The last version with Tauri.
 3. 0.4.0, done: the window in GPUI, without Tauri. It looks the same as before.
 4. 0.4.1: the tests for 1.0.0, and what they found.
-5. 1.0.0: a signed installer. Everything else is tested.
+5. 0.4.2: open source, and built on GitHub, ready to be signed.
+6. 1.0.0: a signed installer. Everything else is tested.
 
 ## Not done yet
 
 - PDFs: about 1 in 20 tables comes out split or in the wrong place, and small headings can be missed (60 generated reports:
   81 of 85 tables, 153 of 179 headings).
 - Audio and video. Handwriting, and scans in languages that PP-OCR does not know, such as Korean, Russian and Arabic.
-- The installer is not signed, so Windows may show a warning. The scripts are ready, but there is no certificate yet.
-- The project says it is MIT, but has no `LICENSE` file. Free signing for open source needs one.
+- The installer is not signed, so Windows may show a warning. Everything is
+  ready for SignPath, but the user has to apply there, and 2md needs a published release first.
 - Real chats were only tried in Claude Code. Cursor's settings location is not confirmed by its own documentation.
 - No real screen reader was tried. Plain texts and headings have no name in what Windows tells it.
 - Settings shows the version and `CHANGELOG.md`, but cannot look for a newer version: there is no place yet where
