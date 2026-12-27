@@ -1,4 +1,5 @@
-; The installer, for the current user only. `npm run installer` builds it and passes VERSION, PROGRAM, FILES and OUT.
+; The installer, for the current user only. `npm run installer` builds it and passes VERSION, PROGRAM, FILES, ICON,
+; OUT, and SIGN when it is signed.
 ;
 ; It uses the same folder and the same registry keys as the installers up to 0.3.0, which were made by Tauri. So a new
 ; version takes the place of the old one, and connected AI apps keep working because no path changes.
@@ -31,6 +32,10 @@ VIAddVersionKey "FileDescription" "2md"
 VIAddVersionKey "LegalCopyright" ""
 VIAddVersionKey "FileVersion" "${VERSION}"
 VIAddVersionKey "ProductVersion" "${VERSION}"
+
+!ifdef SIGN
+  !uninstfinalize '${SIGN} "%1"'
+!endif
 
 !define MUI_ICON "${ICON}"
 !define MUI_UNICON "${ICON}"
