@@ -147,8 +147,8 @@ pub fn progress(id: impl Into<ElementId>, look: &Look, name: &str, percent: Opti
         })
 }
 
-pub fn spinner(look: &Look) -> impl IntoElement {
-    icon("loader-circle", 16., look.quiet).with_animation("turn", Animation::new(std::time::Duration::from_secs(1)).repeat(), |icon, time| {
+pub fn spinner(colour: Hsla) -> impl IntoElement {
+    icon("loader-circle", 16., colour).with_animation("turn", Animation::new(std::time::Duration::from_secs(1)).repeat(), |icon, time| {
         icon.with_transformation(Transformation::rotate(percentage(time)))
     })
 }

@@ -7,7 +7,7 @@ use std::time::SystemTime;
 
 use rmcp::handler::server::router::tool::ToolRouter;
 use rmcp::handler::server::wrapper::Parameters;
-use rmcp::model::{CallToolResult, ContentBlock, Implementation, ServerCapabilities, ServerConfig};
+use rmcp::model::{CallToolResult, ContentBlock, Implementation, MetaObject, ServerCapabilities, ServerConfig};
 use rmcp::{ServerHandler, ServiceExt, tool, tool_handler, tool_router};
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -133,6 +133,14 @@ fn failed(message: String) -> CallToolResult {
     CallToolResult::error(vec![ContentBlock::text(message)])
 }
 
+/// Claude Code puts results of more than 50,000 characters in a file, and the AI then only sees the beginning. This asks
+/// it not to do that with our parts.
+fn show_whole_parts() -> MetaObject {
+    let mut meta = MetaObject::default();
+    meta.insert("anthropic/maxResultSizeChars".into(), (PART_SIZE + 10_000).into());
+    meta
+}
+
 #[tool_router(router = tool_router)]
 impl Server {
     /// Read a document on the user's computer and return its text as Markdown.
@@ -140,7 +148,7 @@ impl Server {
     /// Use this instead of reading PDF or Office files directly. Works with PDF (also scanned), Word, Excel,
     /// PowerPoint, OpenDocument, RTF, Outlook .msg, EPUB, HTML, CSV, JSON, XML, ZIP and text files, and with
     /// text in pictures (PNG, JPEG, TIFF). Files in hidden or system folders and on network drives cannot be read.
-    #[tool(annotations(read_only_hint = true, open_world_hint = false))]
+    #[tool(annotations(read_only_hint = true, open_world_hint = false), meta = show_whole_parts())]
     async fn convert_to_markdown(&self, Parameters(document): Parameters<Document>) -> CallToolResult {
         let reader = self.reader.clone();
         self.run(move || reader.read(&document.path, document.offset)).await
@@ -173,4 +181,18 @@ pub fn run() -> i32 {
     });
     // The app that started us is gone. Do not finish work nobody will read.
     std::process::exit(i32::from(ended.is_err()));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn claude_code_shows_whole_parts() {
+        let tools = Server::tool_router().list_all();
+        let convert = tools.iter().find(|tool| tool.name == "convert_to_markdown").unwrap();
+        let limit = convert.meta.as_ref().unwrap()["anthropic/maxResultSizeChars"].as_u64().unwrap();
+        // The line that says how to read on is added to a part.
+        assert!(limit > PART_SIZE as u64 + 1_000);
+    }
 }
