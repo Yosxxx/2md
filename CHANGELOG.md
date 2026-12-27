@@ -2,6 +2,15 @@
 
 Shown in the app under Settings. Newest version first, one line for each change, in words that everyone understands.
 
+## 0.4.1
+
+### Better
+- Saving never replaces a file without asking. Before, that could happen when you typed a name without ".md".
+- Names with a dot in them, such as "budget 2026.12", are saved with ".md" too.
+- Claude Code sees all of a long document, not only the beginning of each part.
+- While one AI app is slow to connect, you can already connect the others.
+- Screen readers say whether an AI app is connected, and what is wrong with it.
+
 ## 0.4.0
 
 ### New

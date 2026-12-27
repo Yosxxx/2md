@@ -96,8 +96,8 @@ list changes  <- Shell::on_event (found, started, reading, done, failed) <- one 
   Closing the app loses all.
 - If the helper crashes, or is silent for 10 minutes, that file fails and a new helper continues after it.
 - Cancel stops the helper and empties the queue. Files that were already done stay.
-- `save_all` never replaces a file: `report.md`, then `report (2).md`. `save_file` writes where the user
-  said in the Windows dialog.
+- `save_all` never replaces a file: `report.md`, then `report (2).md`. `save_file` writes where the user said in the
+  Windows dialog. That only asks about the name that was typed, so when we add `.md`, `save_as` replaces nothing either.
 - A single converted file opens by itself. Converting a file again replaces the old one when it finishes.
 - The line below the heading counts the files. Each file has its own bar while it is read: it slides while
   the helper works, and fills when the helper sends a `percent`, which it does for scans.
@@ -114,6 +114,8 @@ Started as `2md-helper.exe mcp`. Apps that were connected by 0.1.0 also send `--
 
 - `path` is a full path or a `file:` link. Web links and links to other computers are refused.
 - Reading on after the file has changed is an error, so two versions are never mixed.
+- Claude Code puts results over 50,000 characters in a file, where the AI only sees the beginning. `show_whole_parts`
+  asks it not to.
 - The last few results are kept, so reading in parts converts once. Two requests for the same file share
   one conversion.
 - A cancelled request is abandoned, but its conversion runs on in the background.
@@ -195,6 +197,8 @@ app\helper\2md-helper.exe convert FILE        # one file
 npm run licenses                               # after changing a library
 ```
 
+- `npm run installer` signs everything when `TWOMD_SIGN` is set to what `signtool sign` needs to choose the certificate, for
+  example `/sha1 FINGERPRINT`. Never put a certificate or its password in the project.
 - `npm run helper` downloads the models, ONNX Runtime and PDFium once, and checks their fingerprints. Run it before the
   first build of the app, and **again after every change in `helper/`**.
 - The first build of the app takes about 10 minutes, because of GPUI. After that it is half a minute.
@@ -317,7 +321,9 @@ wait 2000 | click 203 22 | key tab | scroll 500 400 0 -300 | screenshot C:/pictu
 ```
 
 A driven window does not take the focus and leaves the clipboard alone. The windows to choose files and folders cannot be
-driven. For the wallpaper, copy `TranscodedWallpaper` to the same place inside the test folder.
+driven. For those, use a normal build: UI Automation can press every button of ours by its `aria_label`, and
+the dialogs of Windows take window messages (`EM_REPLACESEL` for the name, `WM_COMMAND` 1 or 2 for OK or Cancel). Put the
+clipboard back afterwards. For the wallpaper, copy `TranscodedWallpaper` to the same place inside the test folder.
 
 Every fixed bug gets a test. For larger changes, run QA with subagents that try to break the app, give them
 marked screenshots as evidence to collect, fix what they find, and repeat.
@@ -330,7 +336,8 @@ Every version goes through the same steps, and then the next one starts:
 2. Pull request into `development`. Test it, merge it, delete the branch.
 3. Pull request from `development` into `main`. The user lets Claude merge it alone, after the normal tests and a look at
    the real app.
-4. Tag the merge on `main`, for example `v0.2.0`.
+4. Tag the merge on `main`, for example `v0.2.0`. The tag has a detailed description: what it is, what is new, what was
+   tested, known limits, and the pull requests. Look at `git show v0.4.0`. No line may start with `#`.
 
 - Assign the user (`Yosxxx`) to every pull request. End every commit, merges too, with the `Co-Authored-By` line of the
   Claude model that worked on it.
@@ -347,20 +354,18 @@ Every version goes through the same steps, and then the next one starts:
 1. 0.2.0, done: PDFs with liteparse, and nothing to set up before AI apps can read documents.
 2. 0.3.0, done: the converter in Rust. Better Word, PowerPoint and Excel, and reading scans. The last version with Tauri.
 3. 0.4.0, done: the window in GPUI, without Tauri. It looks the same as before.
-4. 1.0.0: everything tested, and a signed installer.
+4. 0.4.1: the tests for 1.0.0, and what they found.
+5. 1.0.0: a signed installer. Everything else is tested.
 
 ## Not done yet
 
 - PDFs: about 1 in 20 tables comes out split or in the wrong place, and small headings can be missed (60 generated reports:
   81 of 85 tables, 153 of 179 headings).
-- QA round 2. Round 1 found 55 problems, all with a fix, but 20 fixes are not confirmed by a tester. The report
-  is in `qa-report/index.html`, on this computer only.
 - Audio and video. Handwriting, and scans in languages that PP-OCR does not know, such as Korean, Russian and Arabic.
-- The installer is not signed, so Windows may show a warning. A copy with its own folder and registry keys was installed,
-  updated and removed. Going from a real 0.3.0 to 0.4.0 was not tried.
-- In the GPUI window, the windows of Windows to choose files and to save were not tried by hand: tests cannot drive them.
-- No real chat has been tried in any of the AI apps. Cursor's settings location is not confirmed by its
-  own documentation.
+- The installer is not signed, so Windows may show a warning. The scripts are ready, but there is no certificate yet.
+- The project says it is MIT, but has no `LICENSE` file. Free signing for open source needs one.
+- Real chats were only tried in Claude Code. Cursor's settings location is not confirmed by its own documentation.
+- No real screen reader was tried. Plain texts and headings have no name in what Windows tells it.
 - Settings shows the version and `CHANGELOG.md`, but cannot look for a newer version: there is no place yet where
   versions are published.
 - Windows only.
