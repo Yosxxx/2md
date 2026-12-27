@@ -7,7 +7,7 @@ Turn documents into Markdown, for you and for your AI apps.
   Works with Claude Desktop, Claude Code, Codex, Antigravity, VS Code (GitHub Copilot) and Cursor. Other
   apps that support MCP can use the manual setup shown in the window.
 
-The converting is done by Microsoft's
+PDFs are read by [liteparse](https://github.com/run-llama/liteparse), and most other files by Microsoft's
 [MarkItDown](https://github.com/microsoft/markitdown). This project is not made by or connected to
 Microsoft or Anthropic.
 

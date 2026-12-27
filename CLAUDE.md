@@ -30,7 +30,7 @@ every request.
 | `helper/twomd_helper/convert.py` | `convert_file`: one file to Markdown. Text encodings, size limits, all user-facing errors |
 | `helper/twomd_helper/sheets.py` | Our own Excel and CSV converters |
 | `helper/twomd_helper/fixes.py` | Corrections to MarkItDown: tables, emails, zip files |
-| `helper/twomd_helper/progress.py` | How far a PDF is, page by page |
+| `helper/twomd_helper/pdf.py` | Reads PDFs with liteparse |
 | `helper/twomd_helper/batch.py` | Many files or folders for the window. The protocol is in its docstring |
 | `helper/twomd_helper/server.py` | MCP tools `convert_to_markdown` and `find_files` |
 | `helper/twomd_helper/access.py` | **Security:** which files AI apps may read |
@@ -60,8 +60,8 @@ every request.
 2. Refuse zip bombs. Word, Excel, PowerPoint and EPUB files are zip files too, so this looks at all of them.
 3. For the types in `TEXT`, find the encoding ourselves and pass it on: UTF-16, UTF-8, the code page of this
    computer, cp1252, then a guess by `charset_normalizer`. MarkItDown's own guess is often wrong.
-4. Convert with MarkItDown, plugins off. Our converters (`SheetConverter`, `CsvConverter`, `EmailConverter`)
-   have priority -1, so they are tried before the built-in ones.
+4. Convert with MarkItDown, plugins off. Our converters (`PdfReader`, `SheetConverter`, `CsvConverter`,
+   `EmailConverter`) have priority -1, so they are tried before the built-in ones.
 5. For zip files, hide the private folder path and list what was skipped (`tidy_zip`).
 6. No text is an error, because it usually means a scan. Broken characters are replaced (`clean`).
 
@@ -73,8 +73,10 @@ Good to know:
   from a program that never calculates them has empty cells there.
 - CSV: a `sep=;` line wins, otherwise the separator (`,` `;` tab `|`) that gives the most even columns.
 - `fixes.py` depends on MarkItDown internals: the private class `_CustomMarkdownify` and the headings
-  `## Content` and `## File: `. `progress.py` wraps two private functions of its PDF converter. Run all tests
-  after updating MarkItDown.
+  `## Content` and `## File: `. Run all tests after updating MarkItDown.
+- PDFs: `liteparse` finds spaces, headings, lists and tables. MarkItDown's own converter glues words together when any
+  page has a table, so it only gets a try when liteparse fails. Tables with merged headings come as HTML, which the
+  viewer hides, so `plain_tables` turns them into Markdown. Keep OCR off: it can use models from the internet.
 
 ### Converting in the window
 
@@ -94,8 +96,8 @@ list changes  <- Progress (found, started, reading, done, failed) <- Event <- on
 - `save_all` never replaces a file: `report.md`, then `report (2).md`. `save_one` writes where the user
   said in the Windows dialog.
 - A single converted file opens by itself. Converting a file again replaces the old one when it finishes.
-- The line below the heading counts the files. Each file has its own bar while it is read: it fills when the helper
-  sends a percentage (only PDFs do, see `progress.py`), and slides when it does not.
+- The line below the heading counts the files. Each file has its own bar while it is read: it slides while
+  the helper works, and fills when the helper sends a `percent`. Nothing sends one now, but reading scans will.
 - Very long documents are cut in the viewer only. Copy and Save always use the whole text.
 
 ### The MCP server
@@ -306,7 +308,6 @@ marked screenshots as evidence to collect, fix what they find, and repeat.
 - QA round 2. Round 1 found 55 problems, all with a fix, but 20 fixes are not confirmed by a tester. The report
   is in `qa-report/index.html`, on this computer only.
 - Scans, images (OCR), audio and video.
-- Dense PDFs are slow: about a minute for 300 pages.
 - The installer has not been run, and is not signed, so Windows may show a warning.
 - No real chat has been tried in any of the AI apps. Cursor's settings location is not confirmed by its
   own documentation.
@@ -317,5 +318,5 @@ marked screenshots as evidence to collect, fix what they find, and repeat.
 
 ## Licences
 
-MarkItDown is MIT. Keep `LICENSES/` complete, and do not use the names or logos of Microsoft or Anthropic
+MarkItDown is MIT and liteparse is Apache 2.0. Keep `LICENSES/` complete, and do not use the names or logos of Microsoft or Anthropic
 as if this were their product.
