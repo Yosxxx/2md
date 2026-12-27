@@ -47,13 +47,11 @@ pub struct AiApp {
 /// The program and arguments that start our MCP server.
 pub struct Server {
     pub helper: PathBuf,
-    pub settings: PathBuf,
 }
 
 impl Server {
-    fn args(&self) -> [String; 3] {
-        let settings = self.settings.to_string_lossy().into_owned();
-        ["mcp".into(), "--settings".into(), settings]
+    fn args(&self) -> [String; 1] {
+        ["mcp".into()]
     }
 
     fn command(&self) -> String {
@@ -463,7 +461,7 @@ pub fn disconnect(id: &str) -> Result<(), String> {
 
 /// Remembers what was connected, for a new version that is installed right after.
 fn reconnect_file() -> Option<PathBuf> {
-    dirs::settings_file().map(|path| path.with_file_name("reconnect.json"))
+    dirs::own().map(|dir| dir.join("reconnect.json"))
 }
 
 /// Used by the uninstaller. Carries on past problems, since nobody is there to see them.
@@ -479,7 +477,9 @@ pub fn disconnect_all(forget: bool) {
         }
     }
     if forget {
-        for path in [reconnect_file(), dirs::settings_file()].into_iter().flatten() {
+        // Version 0.1.0 kept a list of folders here.
+        let old_settings = dirs::own().map(|dir| dir.join("settings.json"));
+        for path in [reconnect_file(), old_settings].into_iter().flatten() {
             let _ = fs::remove_file(path);
         }
     } else if let (Some(path), false) = (reconnect_file(), done.is_empty()) {
@@ -512,7 +512,6 @@ mod tests {
     fn server() -> Server {
         Server {
             helper: "C:\\Apps\\2md\\helper\\2md-helper.exe".into(),
-            settings: "C:\\Users\\me\\.2md\\settings.json".into(),
         }
     }
 

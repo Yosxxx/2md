@@ -1,4 +1,3 @@
-import json
 import sys
 import zipfile
 from pathlib import Path
@@ -84,10 +83,3 @@ def docs(tmp_path: Path) -> Path:
     slide.shapes.title.text = "Hello from PowerPoint"
     deck.save(folder / "slides.pptx")
     return folder
-
-
-@pytest.fixture
-def settings(tmp_path: Path, docs: Path) -> Path:
-    path = tmp_path / "settings.json"
-    path.write_text(json.dumps({"allowedFolders": [str(docs)]}), encoding="utf-8")
-    return path

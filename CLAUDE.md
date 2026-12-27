@@ -12,16 +12,15 @@ with a digit, so in code it is `twomd`.
 ```
 src/          window: React 19, Tailwind 4, shadcn/ui (base-ui), Vite
   | Tauri commands (src/lib/api.ts <-> src-tauri/src/lib.rs)
-src-tauri/    app: Rust, Tauri 2. Settings, results, connecting AI apps, installer
+src-tauri/    app: Rust, Tauri 2. Results, connecting AI apps, installer
   | starts 2md-helper.exe batch (JSON lines on stdin/stdout)
 helper/       converter: Python 3.12, MarkItDown + MCP SDK, packed with PyInstaller
-  ^ starts 2md-helper.exe mcp --settings FILE
+  ^ starts 2md-helper.exe mcp
 AI apps       Claude Desktop, Claude Code, Codex, Antigravity, VS Code (Copilot), Cursor
 ```
 
 AI apps start the helper themselves, so the window does not have to be open. The app and the MCP server
-share only `%USERPROFILE%\.2md\settings.json` (the allowed folders), which the server reads again on
-every request.
+share no settings: the server decides by itself which files it may read (`access.py`).
 
 ### Where things are
 
@@ -102,11 +101,11 @@ list changes  <- Progress (found, started, reading, done, failed) <- Event <- on
 
 ### The MCP server
 
-Started as `2md-helper.exe mcp --settings FILE`. Both tools return plain text and are marked read-only.
+Started as `2md-helper.exe mcp`. Apps that were connected by 0.1.0 also send `--settings FILE`, which is ignored. Both tools return plain text and are marked read-only.
 
 | Tool | What it does |
 | --- | --- |
-| `find_files(name="")` | Lists documents in the allowed folders, newest first. Every word must be in the file name. `*` and `?` must match the whole name, as in `*.pdf` |
+| `find_files(name="")` | Lists documents in the user folder and on other drives, newest first. Every word must be in the file name. `*` and `?` must match the whole name, as in `*.pdf` |
 | `convert_to_markdown(path, offset=0)` | One document. Long ones come in parts, and each part ends with the `offset` for the next |
 
 - `path` is a full path or a `file:` link. Web links and links to other computers are refused.
@@ -114,8 +113,9 @@ Started as `2md-helper.exe mcp --settings FILE`. Both tools return plain text an
 - The last few results are kept, so reading in parts converts once. Two requests for the same file share
   one conversion.
 - A cancelled request is abandoned, but its conversion runs on in the background.
-- Folder walks skip names that start with `.` or `$`, `AppData`, `node_modules`, `__pycache__`, junctions, and
-  the `~$` files of Office.
+- AI apps may read documents in the user folder and on other fixed or removable drives, without any setup. Refused:
+  names that start with `.` or `$`, `AppData`, Windows and program folders (`PRIVATE`), and network drives.
+- Folder walks skip the same places, junctions, and the `~$` files of Office.
 - The descriptions of the tools are what the AI reads to choose one. Treat them as part of the product.
 
 ### Connecting AI apps
@@ -140,8 +140,6 @@ Started as `2md-helper.exe mcp --settings FILE`. Both tools return plain text an
 
 | File | What for |
 | --- | --- |
-| `~\.2md\settings.json` | `{"allowedFolders": [...]}`. Keys from newer versions are kept |
-| `~\.2md\settings.damaged.json` | The unreadable settings, after "Start with an empty list" |
 | `~\.2md\reconnect.json` | Apps to connect again after an update. Ignored when older than an hour |
 | `<settings file>.bak-2md` | The settings of an AI app before our last change. Removed by the uninstaller |
 
@@ -200,7 +198,7 @@ helper\.venv\Scripts\python helper\run.py convert FILE    # one file, straight f
 ### Privacy and safety
 - Files stay on the computer. Never add a converter that contacts the internet. MarkItDown's audio,
   YouTube and Azure extras are left out for this reason.
-- The MCP server reads only files inside the allowed folders, and never reveals names from outside. Every
+- The MCP server never reads private places (`is_private`), and answers the same whether a private file exists or not. Every
   path goes through `check_allowed`, which follows links first. Network paths are compared as text before
   anything touches them. Folder walks skip junctions. Any change here needs tests that try to get out.
 - MCP tools only read. They never write files.
@@ -301,8 +299,19 @@ marked screenshots as evidence to collect, fix what they find, and repeat.
 - One commit per feature or fix, with a `feat:`, `fix:`, `docs:` or `chore:` prefix.
 - Versions follow semantic versioning. Below 1.0.0, a new feature or a big change raises the middle number and a fix the
   last one. 1.0.0 is the first version that is finished, tested and signed.
-- Tag each version (`v0.1.0`). Before Tauri is replaced by GPUI, tag the last version that has it.
+- Tag each version (`v0.1.0`). Tag the last version with Tauri before it is replaced, and the
+  first one that is fully on GPUI.
 - Do not commit build output, `src-tauri/helper/` or `qa-report/`.
+
+## Plan
+
+Core features come first, the new window last.
+
+1. 0.2.0: PDFs with liteparse, and nothing to set up before AI apps can read documents.
+2. 0.3.0: the converter in Rust, without Python. Better Word, PowerPoint and Excel, and reading scans.
+3. 0.4.0: the window in GPUI, without Tauri. It must look the same as the Tauri window: layout, colours, glass, light and
+   dark, list and tiles. Compare screenshots of both, side by side, before Tauri is removed.
+4. 1.0.0: everything tested, and a signed installer.
 
 ## Not done yet
 

@@ -24,8 +24,6 @@ export type AiApp = {
   nextStep: string;
 };
 
-export type Settings = { allowedFolders: string[] };
-
 export const api = {
   chooseFiles: () => invoke<string[]>("choose_files"),
   /** Files and folders. Resolves to false when the user cancelled. */
@@ -38,11 +36,6 @@ export const api = {
   saveOne: (id: number) => invoke<boolean>("save_one", { id }),
   /** Resolves to the folder, or null when the dialog was closed. */
   saveAll: (ids: number[]) => invoke<string | null>("save_all", { ids }),
-
-  getSettings: () => invoke<Settings>("get_settings"),
-  resetSettings: () => invoke<Settings>("reset_settings"),
-  addFolder: () => invoke<Settings>("add_folder"),
-  removeFolder: (folder: string) => invoke<Settings>("remove_folder", { folder }),
 
   aiApps: () => invoke<AiApp[]>("ai_apps"),
   connectApp: (id: string) => invoke<AiApp[]>("connect_app", { id }),
