@@ -1,15 +1,13 @@
 # dependencies
 node_modules/
-helper/.venv/
+helper/models/
 
 # build output
 dist/
 src-tauri/target/
 src-tauri/gen/
 src-tauri/helper/
-helper/build/
-helper/dist/
-helper/*.spec
+helper/target/
 
 # caches and local files
 __pycache__/

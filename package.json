@@ -7,7 +7,8 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "tauri": "node scripts/tauri.mjs",
-    "helper": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-helper.ps1"
+    "helper": "node scripts/build-helper.mjs",
+    "licenses": "node scripts/collect-licenses.mjs"
   },
   "dependencies": {
     "@base-ui/react": "^1.10.0",
