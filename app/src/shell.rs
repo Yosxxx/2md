@@ -105,7 +105,8 @@ pub struct Shell {
 
     pub apps: Option<Vec<AiApp>>,
     pub apps_problem: Option<String>,
-    pub busy: Option<String>,
+    /// AI apps that are being connected or disconnected right now.
+    pub busy: Vec<String>,
     /// Apps that were changed and may need a restart.
     pub changed: Vec<String>,
     pub manual: Option<String>,
@@ -189,7 +190,7 @@ impl Shell {
             next_toast: 0,
             apps: None,
             apps_problem: None,
-            busy: None,
+            busy: Vec::new(),
             changed: Vec::new(),
             manual: None,
             manual_open: false,
@@ -526,11 +527,11 @@ impl Shell {
     }
 
     pub fn toggle_app(&mut self, id: String, cx: &mut Context<Self>) {
-        if self.busy.is_some() {
+        if self.busy.contains(&id) {
             return;
         }
         let connected = self.apps.iter().flatten().any(|app| app.id == id && app.status == Status::Connected);
-        self.busy = Some(id.clone());
+        self.busy.push(id.clone());
         let name = id.clone();
         let work = cx.background_spawn(async move {
             let server = server()?;
@@ -540,10 +541,14 @@ impl Shell {
         cx.spawn(async move |this, cx| {
             let result = work.await;
             let _ = this.update(cx, |this, cx| {
-                this.busy = None;
+                this.busy.retain(|busy| *busy != id);
                 match result {
                     Ok(apps) => {
-                        this.apps = Some(apps);
+                        // Only this one: another app may have been connected since the list was made.
+                        let new = apps.into_iter().find(|app| app.id == id);
+                        if let Some((old, new)) = this.apps.iter_mut().flatten().find(|app| app.id == id).zip(new) {
+                            *old = new;
+                        }
                         this.changed.push(id);
                     }
                     Err(problem) => this.tell(false, hide_user(&problem), None, cx),
