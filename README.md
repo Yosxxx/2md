@@ -22,9 +22,9 @@ Microsoft or Anthropic.
 
 | Folder | What it does |
 | --- | --- |
-| `src/` | The window (React, Tailwind, shadcn/ui) |
-| `src-tauri/` | The app around it (Rust): files, settings, connecting AI apps, installer |
+| `app/` | The window (Rust, [GPUI](https://gpui.rs)): files, settings, connecting AI apps |
 | `helper/` | The converter and the MCP server (Rust) |
+| `installer/` | The installer (NSIS) |
 
 AI apps start the helper by themselves, so the window does not have to be open.
 
@@ -46,22 +46,22 @@ Scans and pictures are read on this computer too. Audio and video are not suppor
 
 ## Build it
 
-You need Windows, Node, Rust and the Visual Studio C++ build tools.
+You need Windows, Node, Rust and the Visual Studio C++ build tools. Node only runs the scripts, so there is nothing to
+install for it.
 
 ```powershell
-npm install
-npm run helper        # builds the converter, run again after changing helper/
-npm run tauri dev     # run the app
-npm run tauri build   # make the installer
+npm run helper       # builds the converter, run again after changing helper/
+npm start            # builds the app and runs it, the first time takes about 10 minutes
+npm run installer    # makes the installer
 ```
 
-The installer ends up in `src-tauri/target/release/bundle/nsis/`.
+The installer ends up in `app/target/release/`.
 
 ## Test it
 
 ```powershell
 cargo test --profile quick --manifest-path helper\Cargo.toml
-cargo test --manifest-path src-tauri\Cargo.toml
+cargo test --profile quick --manifest-path app\Cargo.toml
 ```
 
 Set the environment variable `TWOMD_HOME` to an empty folder to run the app without touching your
@@ -69,6 +69,7 @@ real settings of any AI app.
 
 ## Files it keeps
 
+- `%USERPROFILE%\.2md\window.json`: light or dark, and list or tiles.
 - `%USERPROFILE%\.2md\reconnect.json`: only during an update, the apps to connect again afterwards.
 - `*.bak-2md` next to the settings of each connected app: a copy from just before the last change.
   Uninstalling removes these.

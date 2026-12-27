@@ -3,11 +3,14 @@ node_modules/
 helper/models/
 
 # build output
-dist/
-src-tauri/target/
-src-tauri/gen/
-src-tauri/helper/
+app/target/
+app/helper/
 helper/target/
+installer/tools/
+
+# left over from the versions with Tauri, up to 0.3.0
+src-tauri/
+dist/
 
 # caches and local files
 __pycache__/
@@ -15,13 +18,6 @@ __pycache__/
 *.log
 .env
 .claude/settings.local.json
-
-# made by "tauri icon", not used on Windows
-src-tauri/icons/android/
-src-tauri/icons/ios/
-src-tauri/icons/Square*.png
-src-tauri/icons/StoreLogo.png
-src-tauri/icons/64x64.png
 
 # local copy of the published test report
 qa-report/

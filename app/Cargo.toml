@@ -1,0 +1,47 @@
+[package]
+name = "twomd"
+version = "0.4.0"
+description = "Turn documents into Markdown, for you and for AI apps"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[[bin]]
+name = "2md"
+path = "src/main.rs"
+
+[features]
+# Lets a test drive the window and take pictures of it. Never in a build that is shared.
+driver = ["gpui-kit/driver", "gpui-kit/driver-in-release"]
+
+[dependencies]
+anyhow = "1"
+dunce = "1"
+gpui-kit = { version = "=1.1.0", default-features = false, features = ["gpui-pre"] }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "bmp"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
+pulldown-cmark = { version = "0.13", default-features = false }
+smol = "2"
+toml_edit = "0.23"
+which = "8"
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_System_Registry", "Win32_System_Threading", "Win32_UI_WindowsAndMessaging"] }
+
+[build-dependencies]
+static_vcruntime = "3"
+winresource = "0.1"
+
+[dev-dependencies]
+tempfile = "3"
+
+[profile.release]
+lto = "thin"
+strip = "symbols"
+codegen-units = 4
+
+# For trying things out: as fast as the real one, and linked much sooner.
+[profile.quick]
+inherits = "release"
+lto = false
+codegen-units = 16
+strip = false
