@@ -404,3 +404,56 @@ fn only_unreadable_text_is_recognized_again() {
     assert!(pdf::is_readable("차세대 비대체 토큰 해킹 방지 기술 스마트 데이터") && !pdf::is_readable("\u{fffd}\u{fffd}\u{fffd} a \u{f061}\u{f062}"));
     assert!(pdf::is_readable("") && pdf::is_readable("XJ-900 PWR BGN 123"));
 }
+
+#[test]
+fn far_too_many_levels_in_a_page() {
+    let start = std::time::Instant::now();
+    for (open, close, count) in [("<div>", "</div>", 50_000), ("<b>", "</b>", 50_000), ("<ul><li>", "</li></ul>", 30_000), ("<table><tr><td>", "</td></tr></table>", 20_000)] {
+        let page = format!("{}deep words{}", open.repeat(count), close.repeat(count));
+        assert!(convert(&file(&docs(), "a.html", page)).unwrap().contains("deep words"), "{open}");
+    }
+    assert!(start.elapsed() < Duration::from_secs(30), "{:?}", start.elapsed());
+}
+
+#[test]
+fn files_with_the_wrong_name() {
+    let folder = docs();
+    let word = fs::read(sample("word.docx")).unwrap();
+    for name in ["a.pdf", "a.xlsx", "a.doc", "a.unknown", "a"] {
+        assert!(convert(&file(&folder, name, &word)).unwrap().contains("Annual Report"), "{name}");
+    }
+    assert!(convert(&file(&folder, "b.docx", fs::read(sample("report.pdf")).unwrap())).unwrap().contains("Yearly Report"));
+    // Many programs save a web page or a table of text and call it Excel.
+    let page = "<html><table><tr><td>Code</td><td>B</td></tr><tr><td>007</td><td>x</td></tr></table></html>";
+    assert!(convert(&file(&folder, "c.xls", page)).unwrap().contains("| 007 | x |"));
+    assert!(convert(&file(&folder, "d.xls", "Name\tCode\nAnna\t007\n")).unwrap().contains("| Anna | 007 |"));
+}
+
+/// Black bars on white are enough: only the place of the pages in the file matters here.
+#[test]
+fn every_page_of_a_tiff_file() {
+    let page = |next: u32, start: u32| {
+        // A picture of one white dot, with where the next page starts.
+        let mut entries = Vec::new();
+        for (tag, kind, count, value) in [(256u16, 3u16, 1u32, 1u32), (257, 3, 1, 1), (258, 3, 1, 8), (259, 3, 1, 1), (262, 3, 1, 1), (273, 4, 1, start), (277, 3, 1, 1), (278, 3, 1, 1), (279, 4, 1, 1)] {
+            entries.extend([&tag.to_le_bytes()[..], &kind.to_le_bytes(), &count.to_le_bytes(), &value.to_le_bytes()].concat());
+        }
+        [&9u16.to_le_bytes()[..], &entries, &next.to_le_bytes(), &[255u8, 0]].concat()
+    };
+    let size = page(0, 0).len() as u32;
+    let data = [b"II*\0".as_slice(), &8u32.to_le_bytes(), &page(8 + size, 8 + size - 2), &page(0, 8 + 2 * size - 2)].concat();
+    assert_eq!(pdf::tiff_pages(&data).unwrap(), [8, 8 + size]);
+    // A file that says the first page comes after the last one must not go on forever.
+    let circle = [b"II*\0".as_slice(), &8u32.to_le_bytes(), &page(8, 8 + size - 2)].concat();
+    assert_eq!(pdf::tiff_pages(&circle).unwrap(), [8]);
+}
+
+#[test]
+fn a_cell_far_away_does_not_hide_the_rest() {
+    let sheet = r#"<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData><row r="1"><c r="A1"><v>7</v></c></row><row r="1048576"><c r="XFD1048576"><v>8</v></c></row></sheetData></worksheet>"#;
+    let folder = docs();
+    let mut parts = crate::archive::unpack(&fs::read(sample("book.xlsx")).unwrap(), |_| true).unwrap();
+    parts.iter_mut().find(|(name, _)| name == "xl/worksheets/sheet1.xml").unwrap().1 = sheet.into();
+    let data = pack(parts.iter().map(|(name, bytes)| (name.as_str(), bytes.as_slice()))).unwrap();
+    assert!(convert(&file(&folder, "far.xlsx", data)).unwrap().starts_with("## Data\n\n| 7 |  |\n| --- | --- |\n|  | 8 |"));
+}

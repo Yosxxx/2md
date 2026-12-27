@@ -88,9 +88,43 @@ fn reading_problem(path: &Path, error: &std::io::Error) -> Problem {
     }
 }
 
+/// People rename files, and programs save web pages and tables of text as ".xls". So the first bytes count
+/// more than the ending of the name, when they say clearly what it is.
+fn real_kind(kind: &str, data: &[u8]) -> String {
+    use anydoc::Format::{Doc, Docx, Epub, Excel, Odp, Ods, Odt, Pdf, Ppt, Pptx, Rtf};
+    if matches!(kind, "zip" | "msg" | "csv" | "tsv" | "txt" | "md" | "json" | "xml" | "html" | "htm" | "xhtml" | "ipynb" | "log") {
+        return kind.into();
+    }
+    let found = match anydoc::Format::from_bytes(data) {
+        Some(Pdf) => "pdf",
+        Some(Docx) => "docx",
+        Some(Pptx) => "pptx",
+        Some(Excel) => "xlsx",
+        Some(Ods) => "ods",
+        Some(Doc) => "doc",
+        Some(Ppt) => "ppt",
+        Some(Rtf) => "rtf",
+        Some(Odt) => "odt",
+        Some(Odp) => "odp",
+        Some(Epub) => "epub",
+        _ if image::guess_format(data).is_ok() => "png",
+        _ if matches!(kind, "xls" | "xlsx" | "doc" | "docx") && text::looks_like_text(data) => {
+            let start = text::decode(&data[..data.len().min(4000)]).trim_start().to_lowercase();
+            match start.contains("<html") || start.contains("<table") || start.starts_with("<!doctype html") {
+                true => "html",
+                false if start.starts_with('<') => kind,
+                false if kind.starts_with("xls") => "csv",
+                false => "txt",
+            }
+        }
+        _ => kind,
+    };
+    found.into()
+}
+
 /// `depth` counts how many zip files this one is inside.
 pub fn convert_bytes(name: &str, data: Vec<u8>, depth: u8, report: Report) -> Outcome {
-    let kind = extension(Path::new(name));
+    let kind = real_kind(&extension(Path::new(name)), &data);
     if data.starts_with(b"PK") {
         archive::refuse_bombs(&data)?;
     }

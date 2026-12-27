@@ -3,16 +3,47 @@
 use htmd::HtmlToMarkdown;
 use htmd::element_handler::{Element, HandlerResult, Handlers};
 use htmd::node::Node;
-use htmd::options::{BulletListMarker, Options};
+use htmd::options::{BulletListMarker, NestingDepthLimit, Options};
+use regex::Regex;
 
 use crate::convert::{DAMAGED, Outcome};
 use crate::{office, sheets, text};
 
 const MAX_SPAN: usize = 200;
 
+/// More levels inside each other than any page needs. Each one makes the next slower.
+const MAX_LEVELS: usize = 1000;
+
 pub fn page(html: &str) -> Outcome {
+    let boxes = Regex::new(r"(?i)</?(?:div|span|section|article|font|center)\b[^>]*>").map_err(|_| DAMAGED)?;
+    let tags = Regex::new(r"<[^>]*>").map_err(|_| DAMAGED)?;
+    // With too many levels: without the tags that only place things, or else only the words.
+    convert(html).or_else(|_| convert(&boxes.replace_all(html, "\n"))).or_else(|_| Ok(tags.replace_all(html, "\n").into_owned()))
+}
+
+/// How many tags are open at the same time, more or less. Counted first, because reading such a page is slow.
+fn levels(html: &str) -> usize {
+    const SINGLE: [&str; 13] = ["br", "hr", "img", "input", "meta", "link", "p", "li", "td", "th", "tr", "col", "wbr"];
+    let (mut now, mut most) = (0usize, 0);
+    for part in html.split('<').skip(1) {
+        let name = part.split(|letter: char| !letter.is_ascii_alphanumeric()).next().unwrap_or_default();
+        if part.starts_with('/') {
+            now = now.saturating_sub(1);
+        } else if !name.is_empty() && !SINGLE.iter().any(|single| name.eq_ignore_ascii_case(single)) && !part.contains("/>") {
+            now += 1;
+            most = most.max(now);
+        }
+    }
+    most
+}
+
+fn convert(html: &str) -> Outcome {
+    // Tags that are never closed count too, so leave room for a page that is only careless.
+    if levels(html) > 20 * MAX_LEVELS {
+        return Err(DAMAGED.into());
+    }
     let converter = HtmlToMarkdown::builder()
-        .options(Options { bullet_list_marker: BulletListMarker::Dash, ul_bullet_spacing: 1, ol_number_spacing: 1, ..Default::default() })
+        .options(Options { bullet_list_marker: BulletListMarker::Dash, ul_bullet_spacing: 1, ol_number_spacing: 1, nesting_depth_limit: NestingDepthLimit::Error(MAX_LEVELS), ..Default::default() })
         .skip_tags(vec!["script", "style", "noscript", "template", "svg", "title", "head", "iframe", "object"])
         .add_handler(vec!["table"], table)
         .add_handler(vec!["pre"], code)

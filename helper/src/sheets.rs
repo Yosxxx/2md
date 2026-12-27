@@ -3,9 +3,10 @@
 //! Values stay exact: leading zeros, long numbers and the text "NA". Empty rows and columns are
 //! dropped, and nothing that is hidden is left out without saying so.
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::Cursor;
 
-use calamine::{Data, Reader, SheetType, SheetVisible};
+use calamine::{Data, Reader, Sheet, SheetType, SheetVisible, Sheets, Xlsx};
 
 use crate::convert::{DAMAGED, Outcome, Problem, TOO_LARGE};
 use crate::office;
@@ -73,8 +74,17 @@ fn exact(data: &[u8]) -> Outcome {
     let sheets = book.sheets_metadata().to_vec();
     let mut parts = Vec::new();
     for sheet in sheets.iter().filter(|sheet| sheet.typ == SheetType::WorkSheet) {
-        let range = book.worksheet_range(&sheet.name).map_err(sheet_problem)?;
         let styles = book.worksheet_style(&sheet.name).ok();
+        let range = match (book.worksheet_range(&sheet.name), &mut book) {
+            (Ok(range), _) => range,
+            // A cell far away from the others, which would need a table of billions of cells.
+            (Err(_), Sheets::Xlsx(book)) => {
+                let table = table(far_apart(book, &sheet.name)?.into_iter());
+                parts.push(titled(sheet, &table));
+                continue;
+            }
+            (Err(error), _) => return Err(sheet_problem(error)),
+        };
         let (top, left) = range.start().unwrap_or_default();
         let rows = range.rows().enumerate().map(|(row, cells)| {
             let value = |(column, value): (usize, &Data)| {
@@ -89,12 +99,44 @@ fn exact(data: &[u8]) -> Outcome {
             cells.iter().enumerate().map(value).collect()
         });
         let table = table(rows);
-        if !table.is_empty() {
-            let hidden = if sheet.visible == SheetVisible::Visible { "" } else { " (hidden)" };
-            parts.push(format!("## {}{hidden}\n\n{table}", sheet.name));
+        parts.push(titled(sheet, &table));
+    }
+    parts.retain(|part| !part.is_empty());
+    Ok(parts.join("\n\n"))
+}
+
+fn titled(sheet: &Sheet, table: &str) -> String {
+    if table.is_empty() {
+        return String::new();
+    }
+    let hidden = if sheet.visible == SheetVisible::Visible { "" } else { " (hidden)" };
+    format!("## {}{hidden}\n\n{table}", cell(&sheet.name))
+}
+
+/// The rows and columns that have something in them.
+fn far_apart(book: &mut Xlsx<Cursor<&[u8]>>, name: &str) -> Outcome<Vec<Vec<String>>> {
+    const MAX_CELLS: usize = 20_000_000;
+    let mut cells: BTreeMap<u32, Vec<(u32, String)>> = BTreeMap::new();
+    let mut columns = BTreeSet::new();
+    let mut reader = book.worksheet_cells_reader(name).map_err(|_| DAMAGED)?;
+    while let Some(found) = reader.next_cell().map_err(|_| DAMAGED)? {
+        let value = Data::from(found.get_value().clone());
+        if value != Data::Empty {
+            let (row, column) = found.get_position();
+            columns.insert(column);
+            cells.entry(row).or_default().push((column, cell(&shown(&value, ""))));
         }
     }
-    Ok(parts.join("\n\n"))
+    if cells.len().saturating_mul(columns.len()) > MAX_CELLS {
+        return Err(TOO_LARGE.into());
+    }
+    let place: BTreeMap<u32, usize> = columns.iter().enumerate().map(|(place, column)| (*column, place)).collect();
+    let rows = cells.into_values().map(|row| {
+        let mut line = vec![String::new(); place.len()];
+        row.into_iter().for_each(|(column, value)| line[place[&column]] = value);
+        line
+    });
+    Ok(rows.collect())
 }
 
 fn sheet_problem(error: calamine::Error) -> Problem {

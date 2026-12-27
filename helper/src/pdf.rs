@@ -1,10 +1,13 @@
 //! PDFs and pictures, read with liteparse. Pages without text are recognized with PP-OCR, on this computer.
 
+use std::io::Cursor;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
-use liteparse::config::ImageMode;
+use image::metadata::Orientation;
+use image::{DynamicImage, ImageDecoder};
+use liteparse::config::{ImageMode, PageOrientationCorrection};
 use liteparse::ocr::{OcrEngine, OcrFuture, OcrOptions, OcrResult};
 use liteparse::types::{ParsedPage, PdfInput};
 use liteparse::{LiteParse, LiteParseConfig, OutputFormat};
@@ -149,7 +152,8 @@ pub fn convert(data: Vec<u8>, report: Report) -> Outcome {
         let mut result = quick.parse_input(PdfInput::Bytes(data.clone())).await?;
         let pages = pages_to_recognize(&quick, &data, &result.pages).await;
         if !pages.is_empty() {
-            for page in recognize(&data, &pages, report).await? {
+            for page in recognize(&data, &pages, 0, report).await? {
+                let page = turn_upright(&data, page).await;
                 if let Some(old) = result.pages.iter_mut().find(|old| old.page_number == page.page_number) {
                     *old = page;
                 }
@@ -165,10 +169,40 @@ pub fn convert(data: Vec<u8>, report: Report) -> Outcome {
     }
 }
 
-async fn recognize(data: &[u8], pages: &[u32], report: Report<'_>) -> Result<Vec<ParsedPage>, liteparse::LiteParseError> {
+/// How sure the models are of what they read, from 0 to 1.
+fn certainty(page: &ParsedPage) -> f32 {
+    let (mut sum, mut letters) = (0.0, 0.0);
+    for item in &page.text_items {
+        let length = item.text.trim().chars().count() as f32;
+        sum += item.confidence.unwrap_or(1.0) * length;
+        letters += length;
+    }
+    if letters == 0.0 { 0.0 } else { sum / letters }
+}
+
+/// A page that was scanned sideways or upside down gives nonsense. Then try the other ways.
+async fn turn_upright(data: &[u8], page: ParsedPage) -> ParsedPage {
+    const SURE: f32 = 0.9;
+    let mut best = (certainty(&page), page);
+    for angle in [180, 90, 270] {
+        if best.0 >= SURE || best.1.text_items.is_empty() {
+            break;
+        }
+        let number = best.1.page_number as u32;
+        if let Some(page) = recognize(data, &[number], angle, &|_| ()).await.ok().and_then(|mut pages| pages.pop()) {
+            if certainty(&page) > best.0 + 0.05 {
+                best = (certainty(&page), page);
+            }
+        }
+    }
+    best.1
+}
+
+async fn recognize(data: &[u8], pages: &[u32], angle: u16, report: Report<'_>) -> Result<Vec<ParsedPage>, liteparse::LiteParseError> {
     let recognizer = Arc::new(Recognizer { done: AtomicU32::new(0) });
     let numbers = pages.iter().map(u32::to_string).collect::<Vec<_>>().join(",");
-    let parser = LiteParse::new(LiteParseConfig { target_pages: Some(numbers), ..config(true) }).with_ocr_engine(recognizer.clone());
+    let turned = pages.iter().filter(|_| angle != 0).map(|page| PageOrientationCorrection { page: *page, angle }).collect();
+    let parser = LiteParse::new(LiteParseConfig { target_pages: Some(numbers), page_orientation_corrections: turned, ..config(true) }).with_ocr_engine(recognizer.clone());
     let work = parser.parse_input(PdfInput::Bytes(data.to_vec()));
     tokio::pin!(work);
     let mut last = 0;
@@ -186,15 +220,69 @@ async fn recognize(data: &[u8], pages: &[u32], report: Report<'_>) -> Result<Vec
     }
 }
 
-pub fn convert_picture(data: Vec<u8>, report: Report) -> Outcome {
-    let size = image::ImageReader::new(std::io::Cursor::new(&data)).with_guessed_format().ok().and_then(|picture| picture.into_dimensions().ok());
-    let (width, height) = size.ok_or(DAMAGED)?;
+/// Where each page of a TIFF file starts. Scanners and fax machines put many pages in one file.
+pub fn tiff_pages(data: &[u8]) -> Option<Vec<u32>> {
+    let little = match data.get(..4)? {
+        b"II*\0" => true,
+        b"MM\0*" => false,
+        _ => return None,
+    };
+    let number = |place: usize, size: usize| {
+        let bytes = data.get(place..place + size)?;
+        let add = |sum: u32, byte: &u8| sum << 8 | u32::from(*byte);
+        Some(if little { bytes.iter().rev().fold(0, add) } else { bytes.iter().fold(0, add) })
+    };
+    let (mut pages, mut next) = (Vec::new(), number(4, 4)?);
+    while next != 0 && !pages.contains(&next) && pages.len() < 1000 {
+        pages.push(next);
+        let entries = number(next as usize, 2)? as usize;
+        next = number(next as usize + 2 + entries * 12, 4).unwrap_or(0);
+    }
+    Some(pages)
+}
+
+pub fn convert_picture(mut data: Vec<u8>, report: Report) -> Outcome {
+    let little = data.starts_with(b"II");
+    let pages = tiff_pages(&data).unwrap_or_default();
+    let mut texts = Vec::new();
+    for page in 0..pages.len().max(1) {
+        // The start of the file says which page is the first one, and only that one is read.
+        if let Some(start) = pages.get(page) {
+            data[4..8].copy_from_slice(&if little { start.to_le_bytes() } else { start.to_be_bytes() });
+        }
+        let part = |percent: u8| report(((page * 100 + usize::from(percent)) / pages.len().max(1)).min(99) as u8);
+        match read_picture(&data, &part) {
+            Ok(text) => texts.push(text),
+            Err(problem) if pages.len() < 2 => return Err(problem),
+            Err(_) => texts.push(format!("[Page {} could not be read.]", page + 1)),
+        }
+        part(100);
+    }
+    texts.retain(|text| !text.trim().is_empty());
+    if texts.is_empty() { Err("No text was found in this picture.".into()) } else { Ok(texts.join("\n\n-----\n\n")) }
+}
+
+fn read_picture(data: &[u8], report: Report) -> Outcome {
+    let reader = || image::ImageReader::new(Cursor::new(data)).with_guessed_format().map_err(|_| DAMAGED);
+    let (width, height) = reader()?.into_dimensions().map_err(|_| DAMAGED)?;
     if u64::from(width) * u64::from(height) > 200_000_000 {
         return Err("This picture is too large to read.".into());
     }
-    let page = liteparse::image_pdf::image_to_pdf(data, false).map_err(|_| DAMAGED)?;
-    let text = convert(page, report)?;
-    if text.trim().is_empty() { Err("No text was found in this picture.".into()) } else { Ok(text) }
+    let mut decoder = reader()?.into_decoder().map_err(|_| DAMAGED)?;
+    // Phones save a photo as it was held, and write next to it how to turn it.
+    let turn = decoder.orientation().unwrap_or(Orientation::NoTransforms);
+    let mut picture = DynamicImage::from_decoder(decoder).map_err(|_| DAMAGED)?;
+    picture.apply_orientation(turn);
+    // On white, because text on nothing would become black on black.
+    let mut page = image::RgbImage::from_pixel(picture.width(), picture.height(), image::Rgb([255; 3]));
+    for (to, from) in page.pixels_mut().zip(picture.to_rgba8().pixels()) {
+        let share = |place: usize| ((u32::from(from[place]) * u32::from(from[3]) + 255 * (255 - u32::from(from[3]))) / 255) as u8;
+        *to = image::Rgb([share(0), share(1), share(2)]);
+    }
+    let mut png = Vec::new();
+    page.write_to(&mut Cursor::new(&mut png), image::ImageFormat::Png).map_err(|_| DAMAGED)?;
+    let page = liteparse::image_pdf::image_to_pdf(png, false).map_err(|_| DAMAGED)?;
+    convert(page, report)
 }
 
 /// Turn tables with merged cells from HTML, which the viewer hides, into Markdown. HTML that is part
