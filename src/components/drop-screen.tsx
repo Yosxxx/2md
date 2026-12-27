@@ -18,7 +18,7 @@ export function DropScreen({ onChoose }: { onChoose: () => void }) {
       <Button size="lg" className="mt-6 px-6" onClick={onChoose}>
         Choose files
       </Button>
-      <p className="mt-6 text-[0.8125rem] text-muted-foreground">Also PowerPoint, Outlook, EPUB, web pages and more</p>
+      <p className="mt-6 text-[0.8125rem] text-muted-foreground">Also scans, pictures, PowerPoint, Outlook, EPUB, web pages and more</p>
     </div>
   );
 }
