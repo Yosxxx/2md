@@ -68,9 +68,12 @@ mkdirSync(join(target, "models"), { recursive: true });
 // Error texts of libraries in C still have the path of their source in them. Nothing opens these paths, so the name of the
 // user folder can be crossed out. The length must stay the same.
 const bytes = readFileSync(program);
-const user = Buffer.from(homedir());
-const hidden = Buffer.from(join(dirname(homedir()), "x".repeat(Buffer.byteLength(basename(homedir())))));
-for (let place = bytes.indexOf(user); place >= 0; place = bytes.indexOf(user, place)) hidden.copy(bytes, place);
+const crossedOut = join(dirname(homedir()), basename(homedir()).replace(/./gu, (letter) => "x".repeat(Buffer.byteLength(letter))));
+for (const encoding of ["utf8", "utf16le"]) {
+  const user = Buffer.from(homedir(), encoding);
+  const hidden = Buffer.from(crossedOut, encoding).subarray(0, user.length);
+  for (let place = bytes.indexOf(user); place >= 0; place = bytes.indexOf(user, place)) hidden.copy(bytes, place);
+}
 writeFileSync(join(target, "2md-helper.exe"), bytes);
 copyFileSync(find(join(shared, "pdfium-rs")), join(target, "pdfium.dll"));
 copyFileSync(join(models, RUNTIME, "lib", "onnxruntime.dll"), join(target, "onnxruntime.dll"));
@@ -84,7 +87,7 @@ for (const name of readdirSync(samples)) {
   if (status !== 0) fail(`The converter does not work with ${name}: ${stderr}`);
 }
 for (const path of [homedir(), homedir().replaceAll("\\", "/"), homedir().replaceAll("\\", "\\\\")]) {
-  if (bytes.includes(path)) fail("The converter contains the name of your user folder. Do not share it.");
+  if (bytes.includes(path) || bytes.includes(Buffer.from(path, "utf16le"))) fail("The converter contains the name of your user folder. Do not share it.");
 }
 const size = readdirSync(target, { recursive: true }).reduce((sum, name) => sum + statSync(join(target, name)).size, 0);
 console.log(`Helper ready: ${Math.round(size / 1e6)} MB`);
