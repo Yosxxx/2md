@@ -258,6 +258,8 @@ through `blocking`. Errors are a `String` that the user sees. Our own commands n
 **A new logo:** change `app-icon.svg`, then run `npx tauri icon app-icon.svg`. The thin light edge keeps the navy tile
 visible on a dark taskbar.
 
+**Pictures in the README** (`docs/images/`): take them again when the window changes, with made-up files only.
+
 **A new version:** change the number in `package.json`, `tauri.conf.json`, `Cargo.toml` and
 `helper/twomd_helper/__init__.py`. Then add it at the top of `CHANGELOG.md`, which people read under Settings.
 
@@ -315,6 +317,8 @@ Core features come first, the new window last.
 
 ## Not done yet
 
+- PDFs: about 1 in 20 tables comes out split or in the wrong place, and small headings can be missed (60 generated reports:
+  81 of 85 tables, 153 of 179 headings).
 - QA round 2. Round 1 found 55 problems, all with a fix, but 20 fixes are not confirmed by a tester. The report
   is in `qa-report/index.html`, on this computer only.
 - Scans, images (OCR), audio and video.

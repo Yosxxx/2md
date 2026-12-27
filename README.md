@@ -2,6 +2,12 @@
 
 Turn documents into Markdown, for you and for your AI apps.
 
+![A PDF report in 2md, turned into headings, text and a table](docs/images/document.webp)
+
+| Convert many files at once | Light or dark | Connect your AI apps |
+| --- | --- | --- |
+| ![The list of converted files](docs/images/files.webp) | ![The same list in the dark look](docs/images/dark.webp) | ![The page to connect AI apps](docs/images/connect.webp) |
+
 - **In the window:** drop in files or a whole folder, look at the result, then copy or save the Markdown.
 - **In AI apps:** click Connect, and ask your AI to find or read a file.
   Works with Claude Desktop, Claude Code, Codex, Antigravity, VS Code (GitHub Copilot) and Cursor. Other
