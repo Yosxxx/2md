@@ -1,7 +1,7 @@
 // `npm run tauri`. For `build` it also keeps the name of the user folder on this computer out of the program:
 // Rust writes the full path of every source file into it.
 import { spawnSync } from "node:child_process";
-import { existsSync, readdirSync, readFileSync, renameSync, rmSync } from "node:fs";
+import { closeSync, copyFileSync, existsSync, openSync, readdirSync, readFileSync, renameSync, rmSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -18,15 +18,25 @@ if (building) {
 }
 
 // An AI app may be running the helper of the last test build. Windows does not replace a program that runs, but it can
-// be renamed. The AI app gets the new one when it starts again.
+// be renamed. A copy takes its place, which the build can replace. The AI app gets the new one when it starts again.
 for (const kind of ["debug", "release"]) {
   const folder = join(env.CARGO_TARGET_DIR ?? join(root, "src-tauri", "target"), kind, "helper");
   for (const name of existsSync(folder) ? readdirSync(folder) : []) {
     const file = join(folder, name);
-    try {
-      rmSync(file, { recursive: true });
-    } catch {
-      if (!/\.old\d*$/.test(name)) renameSync(file, `${file}.old${Date.now()}`);
+    if (/\.old\d+$/.test(name)) {
+      try {
+        rmSync(file);
+      } catch {
+        // Still in use.
+      }
+    } else if (/\.(exe|dll)$/.test(name)) {
+      try {
+        closeSync(openSync(file, "r+"));
+      } catch {
+        const old = `${file}.old${Date.now()}`;
+        renameSync(file, old);
+        copyFileSync(old, file);
+      }
     }
   }
 }
