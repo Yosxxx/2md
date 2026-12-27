@@ -126,8 +126,8 @@ jobs:
           $folder = "$env:RUNNER_TEMP\2md"
           $install = Start-Process $setup -ArgumentList "/S", "/D=$folder" -Wait -PassThru
           if ($install.ExitCode -ne 0) { throw "Installing failed: $($install.ExitCode)" }
-          & "$folder\helper\2md-helper.exe" convert helper/tests/files/scan.pdf | Select-Object -First 5
-          if ($LASTEXITCODE -ne 0) { throw "The converter does not work" }
+          $text = & "$folder\helper\2md-helper.exe" convert helper/tests/files/scan.pdf
+          if ($LASTEXITCODE -ne 0 -or "$text" -notmatch "Yearly Report") { throw "The converter does not work" }
           foreach ($file in $setup, "$folder\2md.exe", "$folder\helper\2md-helper.exe", "$folder\uninstall.exe") {
             $about = (Get-Item $file).VersionInfo
             $signature = Get-AuthenticodeSignature $file
