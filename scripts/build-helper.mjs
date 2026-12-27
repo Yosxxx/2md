@@ -1,4 +1,4 @@
-// `npm run helper`. Builds the converter into src-tauri/helper, where the installer picks it up.
+// `npm run helper`. Builds the converter into app/helper, where the app and the installer pick it up.
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 const root = fileURLToPath(new URL("..", import.meta.url)).replace(/[\\/]$/, "");
 const helper = join(root, "helper");
 const models = join(helper, "models");
-const target = join(root, "src-tauri", "helper");
+const target = join(root, "app", "helper");
 
 // PP-OCRv6 "small" by PaddlePaddle, Apache 2.0. The fingerprints are the ones that the oar-ocr library publishes.
 const MODELS = [

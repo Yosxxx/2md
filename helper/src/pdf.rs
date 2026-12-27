@@ -20,7 +20,7 @@ use crate::sheets;
 
 #[cfg(test)]
 fn own_folder() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../src-tauri/helper")
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../app/helper")
 }
 
 #[cfg(not(test))]
