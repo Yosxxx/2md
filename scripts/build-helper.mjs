@@ -3,7 +3,7 @@ import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = fileURLToPath(new URL("..", import.meta.url)).replace(/[\\/]$/, "");
@@ -65,7 +65,13 @@ const find = (folder) => readdirSync(folder, { recursive: true }).map((name) => 
 const program = join(process.env.CARGO_TARGET_DIR ?? join(helper, "target"), "release", "2md-helper.exe");
 rmSync(target, { recursive: true, force: true });
 mkdirSync(join(target, "models"), { recursive: true });
-copyFileSync(program, join(target, "2md-helper.exe"));
+// Error texts of libraries in C still have the path of their source in them. Nothing opens these paths, so the name of the
+// user folder can be crossed out. The length must stay the same.
+const bytes = readFileSync(program);
+const user = Buffer.from(homedir());
+const hidden = Buffer.from(join(dirname(homedir()), "x".repeat(Buffer.byteLength(basename(homedir())))));
+for (let place = bytes.indexOf(user); place >= 0; place = bytes.indexOf(user, place)) hidden.copy(bytes, place);
+writeFileSync(join(target, "2md-helper.exe"), bytes);
 copyFileSync(find(join(shared, "pdfium-rs")), join(target, "pdfium.dll"));
 copyFileSync(join(models, RUNTIME, "lib", "onnxruntime.dll"), join(target, "onnxruntime.dll"));
 for (const name of VISUAL_C) copyFileSync(join(dirname(visualC), name), join(target, name));
@@ -77,7 +83,6 @@ for (const name of readdirSync(samples)) {
   const { status, stderr } = spawnSync(join(target, "2md-helper.exe"), ["convert", join(samples, name)], { encoding: "utf8" });
   if (status !== 0) fail(`The converter does not work with ${name}: ${stderr}`);
 }
-const bytes = readFileSync(join(target, "2md-helper.exe"));
 for (const path of [homedir(), homedir().replaceAll("\\", "/"), homedir().replaceAll("\\", "\\\\")]) {
   if (bytes.includes(path)) fail("The converter contains the name of your user folder. Do not share it.");
 }

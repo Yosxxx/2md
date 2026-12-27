@@ -326,7 +326,8 @@ Every version goes through the same steps, and then the next one starts:
 Core features come first, the new window last.
 
 1. 0.2.0: PDFs with liteparse, and nothing to set up before AI apps can read documents.
-2. 0.3.0: the converter in Rust, without Python. Better Word, PowerPoint and Excel, and reading scans.
+2. 0.3.0: the converter in Rust, without Python. Better Word, PowerPoint and Excel, and reading scans. The last version
+   with Tauri.
 3. 0.4.0: the window in GPUI, without Tauri. It must look the same as the Tauri window: layout, colours, glass, light and
    dark, list and tiles. Compare screenshots of both, side by side, before Tauri is removed.
 4. 1.0.0: everything tested, and a signed installer.
@@ -337,7 +338,7 @@ Core features come first, the new window last.
   81 of 85 tables, 153 of 179 headings).
 - QA round 2. Round 1 found 55 problems, all with a fix, but 20 fixes are not confirmed by a tester. The report
   is in `qa-report/index.html`, on this computer only.
-- Scans, images (OCR), audio and video.
+- Audio and video. Handwriting, and scans in languages that PP-OCR does not know, such as Korean, Russian and Arabic.
 - The installer has not been run, and is not signed, so Windows may show a warning.
 - No real chat has been tried in any of the AI apps. Cursor's settings location is not confirmed by its
   own documentation.
