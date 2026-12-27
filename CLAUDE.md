@@ -294,7 +294,11 @@ marked screenshots as evidence to collect, fix what they find, and repeat.
 
 - Work on `development`. `main` is for finished versions: never commit to it or merge into it unless asked. Both are public,
   so commit and push only when asked, and only what builds and passes its tests.
+- For each version, branch off `development` (for example `feat/pdf-liteparse`) and open a pull request into `development`.
+  After it has been tested there, a pull request from `development` into `main` comes last.
 - One commit per feature or fix, with a `feat:`, `fix:`, `docs:` or `chore:` prefix.
+- Versions follow semantic versioning. Below 1.0.0, a new feature or a big change raises the middle number and a fix the
+  last one. 1.0.0 is the first version that is finished, tested and signed.
 - Do not commit build output, `src-tauri/helper/` or `qa-report/`.
 
 ## Not done yet
