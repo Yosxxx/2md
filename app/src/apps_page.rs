@@ -33,10 +33,10 @@ impl Shell {
                 apps = apps.child(line(quiet("No AI apps were found. Open Claude, Codex, Antigravity, Cursor or VS Code once, then come back here.")));
             }
             for app in found {
-                apps = apps.child(line(self.app_row(app, cx)));
+                apps = apps.child(line(div().child(self.app_row(app, cx))));
             }
         } else {
-            apps = apps.child(line(div().p(r(16.)).child(spinner(&look))));
+            apps = apps.child(line(div().p(r(16.)).child(spinner(look.quiet))));
         }
         if let Some(manual) = &self.manual {
             apps = apps.child(line(self.manual_setup(manual, cx)));
@@ -65,7 +65,7 @@ impl Shell {
         scrolling("apps", &self.scroll_apps, &look, content)
     }
 
-    fn app_row(&self, app: &AiApp, cx: &mut Context<Self>) -> Div {
+    fn app_row(&self, app: &AiApp, cx: &mut Context<Self>) -> Stateful<Div> {
         let look = &self.look;
         let connected = app.status == Status::Connected;
         let (colour, text) = match app.status {
@@ -79,14 +79,17 @@ impl Shell {
             details = format!("{details}. {}", app.next_step);
         }
         let what = if connected { "Disconnect" } else { "Connect" };
-        let busy = self.busy.as_ref() == Some(&app.id);
+        let busy = self.busy.contains(&app.id);
         let (id, shell) = (app.id.clone(), cx.weak_entity());
         let possible = app.status != Status::Unreadable;
         let action = button(SharedString::from(format!("app-{id}")), look, if connected { Kind::Outline } else { Kind::Main }, None, "", &format!("{what} {}", app.name))
-            .when(busy, |this| this.child(spinner(look)))
+            .when(busy, |this| this.child(spinner(if connected { look.quiet } else { look.on_primary })))
             .child(what)
             .map(|this| if possible { this.on_click(once(move |_, cx| drop(shell.update(cx, |this, cx| this.toggle_app(id.clone(), cx))))) } else { this.opacity(0.5) });
         div()
+            .id(SharedString::from(format!("row-{}", app.id)))
+            .role(Role::ListItem)
+            .aria_label(SharedString::from(format!("{}: {details}", app.name)))
             .flex()
             .items_center()
             .gap(r(10.))

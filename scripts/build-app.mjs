@@ -1,6 +1,7 @@
 // `npm start` builds the app and runs it. `npm run app` only builds it.
 // `npm run installer` builds the installer, for sharing. That keeps the name of the user folder on this computer out of
 // the program, because Rust writes the full path of every source file into it.
+// Set TWOMD_SIGN to sign everything: what comes after `signtool sign` to choose the certificate, such as `/sha1 FINGERPRINT`.
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { closeSync, copyFileSync, cpSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
@@ -70,6 +71,21 @@ const found = [program, join(helper, "2md-helper.exe")].filter((file) => {
 if (found.length > 0) fail(`Do not share this build. It contains the name of your user folder:\n${found.join("\n")}`);
 if (readFileSync(program).includes("GPUI_KIT_DRIVER")) fail("Do not share this build. Other programs could control its window.");
 
+// The certificate never comes near this project: signtool gets it from Windows, or from the program of who issued it.
+const signing = process.env.TWOMD_SIGN?.trim();
+const signtool = () => {
+  const kits = join(process.env["ProgramFiles(x86)"], "Windows Kits", "10", "bin");
+  const versions = existsSync(kits) ? readdirSync(kits).filter((name) => name.startsWith("10.")).sort((a, b) => a.localeCompare(b, "en", { numeric: true })) : [];
+  return versions.reverse().map((name) => join(kits, name, "x64", "signtool.exe")).find(existsSync) ?? fail("signtool was not found. Install the Windows SDK.");
+};
+// The time comes from a server, which only gets a fingerprint. Without it, the signature ends with the certificate.
+const command = signing && `"${signtool()}" sign /q ${signing} /fd sha256 /tr ${process.env.TWOMD_SIGN_TIME ?? "http://timestamp.digicert.com"} /td sha256 /d 2md`;
+const sign = (...files) => {
+  if (!command) return;
+  const names = files.map((file) => `"${file}"`).join(" ");
+  if (spawnSync(`${command} ${names}`, { shell: true, stdio: "inherit" }).status !== 0) fail(`Signing failed: ${names}`);
+};
+
 // NSIS makes the installer. It is downloaded once.
 const NSIS = "nsis-3.13";
 const NSIS_FINGERPRINT = "ba63dffc4410ee89193e1cb5a41989991bd77c61068da17e3156d136b7b0b3d8";
@@ -93,9 +109,16 @@ const files = join(target, "installer");
 rmSync(files, { recursive: true, force: true });
 cpSync(helper, join(files, "helper"), { recursive: true });
 cpSync(join(root, "LICENSES"), join(files, "licenses"), { recursive: true });
+// Those of Microsoft are signed already, and stay as they are.
+const packed = join(files, "2md.exe");
+copyFileSync(program, packed);
+sign(packed, join(files, "helper", "2md-helper.exe"), join(files, "helper", "pdfium.dll"));
 const version = /^version = "(.+)"/m.exec(readFileSync(join(app, "Cargo.toml"), "utf8"))[1];
 const out = join(target, `2md_${version}_x64-setup.exe`);
-const defines = { VERSION: version, PROGRAM: program, FILES: files, ICON: join(app, "assets", "icon.ico"), OUT: out };
+const defines = { VERSION: version, PROGRAM: packed, FILES: files, ICON: join(app, "assets", "icon.ico"), OUT: out };
+// The uninstaller only exists while NSIS works, so NSIS has to sign it.
+if (command) defines.SIGN = command;
 const args = ["/V2", "/WX", ...Object.entries(defines).map(([name, value]) => `/D${name}=${value}`), join(root, "installer", "2md.nsi")];
 if (spawnSync(maker, args, { cwd: dirname(maker), stdio: "inherit" }).status !== 0) fail("Making the installer failed.");
-console.log(`Installer ready: ${out} (${Math.round(statSync(out).size / 1e6)} MB)`);
+sign(out);
+console.log(`Installer ready: ${out} (${Math.round(statSync(out).size / 1e6)} MB${command ? "" : ", not signed"})`);

@@ -1,6 +1,6 @@
 [package]
 name = "twomd"
-version = "0.4.0"
+version = "0.4.1"
 description = "Turn documents into Markdown, for you and for AI apps"
 edition = "2024"
 license = "MIT"
