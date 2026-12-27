@@ -294,15 +294,21 @@ marked screenshots as evidence to collect, fix what they find, and repeat.
 
 ## Git
 
-- Work on `development`. `main` is for finished versions: never commit to it or merge into it unless asked. Both are public,
-  so commit and push only when asked, and only what builds and passes its tests.
-- For each version, branch off `development` (for example `feat/pdf-liteparse`) and open a pull request into `development`.
-  After it has been tested there, a pull request from `development` into `main` comes last.
+Every version goes through the same steps, and then the next one starts:
+
+1. Branch off `development`, for example `feat/pdf-liteparse`.
+2. Pull request into `development`. Test it, merge it, delete the branch.
+3. Pull request from `development` into `main`. Merge it only when the user says so.
+4. Tag the merge on `main`, for example `v0.2.0`.
+
+- Assign the user (`Yosxxx`) to every pull request. End every commit, merges too, with the `Co-Authored-By` line of the
+  Claude model that worked on it.
+- Merge with a merge commit, never squash, so each feature keeps its own commit.
+- `main` is for finished versions. Everything is public, so push only what builds and passes its tests.
 - One commit per feature or fix, with a `feat:`, `fix:`, `docs:` or `chore:` prefix.
 - Versions follow semantic versioning. Below 1.0.0, a new feature or a big change raises the middle number and a fix the
   last one. 1.0.0 is the first version that is finished, tested and signed.
-- Tag each version (`v0.1.0`). Tag the last version with Tauri before it is replaced, and the
-  first one that is fully on GPUI.
+- The last version with Tauri must be tagged on `main` before the work on GPUI starts.
 - Do not commit build output, `src-tauri/helper/` or `qa-report/`.
 
 ## Plan
