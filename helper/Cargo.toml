@@ -1,0 +1,55 @@
+[package]
+name = "twomd-helper"
+version = "0.3.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[[bin]]
+name = "2md-helper"
+path = "src/main.rs"
+
+[dependencies]
+anydoc = "=0.2.5"
+calamine = { version = "0.41", features = ["dates"] }
+cfb = "0.17"
+chardetng = "1"
+csv = "1"
+encoding_rs = "0.8"
+htmd = "0.8"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "tiff", "bmp", "gif", "webp"] }
+liteparse = { version = "=2.26.0", default-features = false }
+# Not the default: that links ONNX Runtime with graphics libraries that not every computer has.
+oar-ocr = { version = "0.12", default-features = false, features = ["simd"] }
+ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "load-dynamic", "api-24"] }
+rmcp = { version = "3", features = ["server", "transport-io", "macros"] }
+schemars = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "io-std", "io-util", "sync"] }
+quick-xml = "0.41"
+regex = "1"
+liteparse-pdfium-sys = "=1.19.0"
+zip = { version = "9", default-features = false, features = ["deflate"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Storage_FileSystem", "Win32_System_Pipes", "Win32_Foundation", "Win32_Globalization", "Win32_System_Time"] }
+
+[build-dependencies]
+# Not every computer has the runtime of Visual C++.
+static_vcruntime = "3"
+
+[dev-dependencies]
+tempfile = "3"
+
+[profile.release]
+lto = "thin"
+strip = "symbols"
+codegen-units = 4
+
+# For trying things out: as fast as the real one, and linked much sooner.
+[profile.quick]
+inherits = "release"
+lto = false
+codegen-units = 16
+strip = false

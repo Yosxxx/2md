@@ -2,6 +2,20 @@
 
 Shown in the app under Settings. Newest version first, one line for each change, in words that everyone understands.
 
+## 0.3.0
+
+### New
+- Scans and pictures with text are read, also when they are sideways or upside down. This happens on your computer.
+- New file types: OpenDocument, RTF, and the old .doc and .ppt files.
+- Much faster: most files take less than a tenth of a second.
+- A smaller app.
+
+### Better
+- Word: lists inside lists, code, quotes, footnotes and line breaks are kept.
+- PowerPoint: bullets, bold text, links and more kinds of charts are kept, and every slide has its number.
+- Excel: percentages and money look like they do in Excel, and still nothing is rounded.
+- Files with a wrong name still open, such as a web page that was saved as .xls.
+
 ## 0.2.0
 
 ### New
