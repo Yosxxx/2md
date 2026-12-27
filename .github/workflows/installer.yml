@@ -41,6 +41,8 @@ jobs:
   installer:
     runs-on: windows-2025
     timeout-minutes: 350
+    outputs:
+      name: ${{ env.SIGNING == 'true' && 'installer-signed' || 'installer-not-signed' }}
     env:
       SIGNING: ${{ github.ref_type == 'tag' && vars.SIGNPATH_ORGANIZATION_ID != '' }}
     steps:
@@ -161,17 +163,15 @@ jobs:
           fetch-depth: 0
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: installer-*
+          name: ${{ needs.installer.outputs.name }}
           path: found
       - name: Make a draft
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          folder=found/installer-signed
-          [ -d "$folder" ] || folder=found/installer-not-signed
           git fetch --force origin "refs/tags/$GITHUB_REF_NAME:refs/tags/$GITHUB_REF_NAME"
           title=$(git for-each-ref --format='%(contents:subject)' "refs/tags/$GITHUB_REF_NAME")
           { echo '```'; git for-each-ref --format='%(contents:body)' "refs/tags/$GITHUB_REF_NAME"; echo '```'
             echo; echo "[Code signing policy](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/docs/code-signing-policy.md)"; } > notes.md
-          gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "$title" --notes-file notes.md "$folder"/2md_*_x64-setup.exe
+          gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "$title" --notes-file notes.md found/2md_*_x64-setup.exe
