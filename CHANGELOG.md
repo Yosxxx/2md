@@ -2,6 +2,12 @@
 
 Shown in the app under Settings. Newest version first, one line for each change, in words that everyone understands.
 
+## 0.4.2
+
+### New
+- 2md is open source now, with the MIT licence. Everyone may use, change and share it.
+- The installer is made on GitHub from the public code, so everyone can check what is in it.
+
 ## 0.4.1
 
 ### Better

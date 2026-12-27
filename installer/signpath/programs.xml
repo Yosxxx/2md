@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- For SignPath: the artifact configuration "programs". Our own programs, before the installer is made. -->
+<artifact-configuration xmlns="http://signpath.io/artifact-configuration/v1">
+  <parameters>
+    <parameter name="version" required="true" />
+  </parameters>
+  <zip-file>
+    <pe-file-set product-name="2md" product-version="${version}">
+      <include path="2md.exe" />
+      <include path="2md-helper.exe" />
+      <include path="uninstall.exe" />
+      <for-each>
+        <authenticode-sign description="2md" />
+      </for-each>
+    </pe-file-set>
+  </zip-file>
+</artifact-configuration>

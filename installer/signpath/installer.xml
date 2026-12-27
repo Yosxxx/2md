@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- For SignPath: the artifact configuration "installer". The installer, with the signed programs in it. -->
+<artifact-configuration xmlns="http://signpath.io/artifact-configuration/v1">
+  <parameters>
+    <parameter name="version" required="true" />
+  </parameters>
+  <zip-file>
+    <pe-file path="2md_${version}_x64-setup.exe" product-name="2md" product-version="${version}">
+      <authenticode-sign description="2md" />
+    </pe-file>
+  </zip-file>
+</artifact-configuration>

@@ -1,6 +1,6 @@
 [package]
 name = "twomd-helper"
-version = "0.4.1"
+version = "0.4.2"
 edition = "2024"
 license = "MIT"
 publish = false
@@ -38,6 +38,7 @@ windows-sys = { version = "0.61", features = ["Win32_Storage_FileSystem", "Win32
 [build-dependencies]
 # Not every computer has the runtime of Visual C++.
 static_vcruntime = "3"
+winresource = "0.1"
 
 [dev-dependencies]
 tempfile = "3"
