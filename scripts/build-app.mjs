@@ -1,12 +1,15 @@
 // `npm start` builds the app and runs it. `npm run app` only builds it.
 // `npm run installer` builds the installer, for sharing. That keeps the name of the user folder on this computer out of
 // the program, because Rust writes the full path of every source file into it.
-// Set TWOMD_SIGN to sign everything: what comes after `signtool sign` to choose the certificate, such as `/sha1 FINGERPRINT`.
+// It can be signed in two ways:
+// - On GitHub by SignPath, see .github/workflows/installer.yml. Our programs are in target/release/to-sign. When they come
+//   back, TWOMD_SIGNED is their folder, and the installer is made again around them.
+// - On this computer: TWOMD_SIGN is what comes after `signtool sign` to choose a certificate, such as `/sha1 FINGERPRINT`.
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { closeSync, copyFileSync, cpSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = fileURLToPath(new URL("..", import.meta.url)).replace(/[\\/]$/, "");
@@ -20,6 +23,10 @@ const fail = (message) => {
   process.exit(1);
 };
 if (!existsSync(join(helper, "2md-helper.exe"))) fail("Build the converter first: npm run helper");
+// Our three programs, back from being signed. Then nothing is built again, and they go into the installer.
+const signed = sharing && process.env.TWOMD_SIGNED;
+const OURS = ["2md.exe", "2md-helper.exe", "uninstall.exe"];
+for (const name of signed ? OURS : []) if (!existsSync(join(signed, name))) fail(`${name} is missing in ${signed}`);
 
 const env = { ...process.env };
 if (sharing) {
@@ -28,10 +35,11 @@ if (sharing) {
   env.CARGO_ENCODED_RUSTFLAGS = flags.join("\x1f");
 }
 const profile = sharing ? "release" : "quick";
-const built = spawnSync("cargo", ["build", "--profile", profile, "--locked"], { cwd: app, env, stdio: "inherit" });
-if (built.status !== 0) fail("Building the app failed.");
+if (!signed && spawnSync("cargo", ["build", "--profile", profile, "--locked"], { cwd: app, env, stdio: "inherit" }).status !== 0) {
+  fail("Building the app failed.");
+}
 const target = join(env.CARGO_TARGET_DIR ?? join(app, "target"), profile);
-const program = join(target, "2md.exe");
+const program = join(signed || target, "2md.exe");
 
 if (!sharing) {
   // An AI app may be running the helper of the last test build. Windows does not replace a program that runs, but it can
@@ -109,16 +117,29 @@ const files = join(target, "installer");
 rmSync(files, { recursive: true, force: true });
 cpSync(helper, join(files, "helper"), { recursive: true });
 cpSync(join(root, "LICENSES"), join(files, "licenses"), { recursive: true });
-// Those of Microsoft are signed already, and stay as they are.
+copyFileSync(join(root, "LICENSE"), join(files, "licenses", "2md-MIT.txt"));
+if (signed) copyFileSync(join(signed, "2md-helper.exe"), join(files, "helper", "2md-helper.exe"));
+// Only our own programs. The libraries belong to others, and those of Microsoft are signed already.
 const packed = join(files, "2md.exe");
 copyFileSync(program, packed);
-sign(packed, join(files, "helper", "2md-helper.exe"), join(files, "helper", "pdfium.dll"));
+sign(packed, join(files, "helper", "2md-helper.exe"));
 const version = /^version = "(.+)"/m.exec(readFileSync(join(app, "Cargo.toml"), "utf8"))[1];
 const out = join(target, `2md_${version}_x64-setup.exe`);
 const defines = { VERSION: version, PROGRAM: packed, FILES: files, ICON: join(app, "assets", "icon.ico"), OUT: out };
-// The uninstaller only exists while NSIS works, so NSIS has to sign it.
-if (command) defines.SIGN = command;
+// The uninstaller only exists while NSIS works. So NSIS signs it, or keeps a copy to be signed, or takes the signed one.
+const parts = join(target, "to-sign");
+rmSync(parts, { recursive: true, force: true });
+if (command) {
+  defines.UNINSTALLER = `${command} "%1"`;
+} else if (signed) {
+  defines.UNINSTALLER = `cmd /c copy /y "${join(resolve(signed), "uninstall.exe")}" "%1" >nul`;
+} else {
+  mkdirSync(parts);
+  copyFileSync(packed, join(parts, "2md.exe"));
+  copyFileSync(join(files, "helper", "2md-helper.exe"), join(parts, "2md-helper.exe"));
+  defines.UNINSTALLER = `cmd /c copy /y "%1" "${join(parts, "uninstall.exe")}" >nul`;
+}
 const args = ["/V2", "/WX", ...Object.entries(defines).map(([name, value]) => `/D${name}=${value}`), join(root, "installer", "2md.nsi")];
 if (spawnSync(maker, args, { cwd: dirname(maker), stdio: "inherit" }).status !== 0) fail("Making the installer failed.");
 sign(out);
-console.log(`Installer ready: ${out} (${Math.round(statSync(out).size / 1e6)} MB${command ? "" : ", not signed"})`);
+console.log(`Installer ready: ${out} (${Math.round(statSync(out).size / 1e6)} MB${command || signed ? "" : ", not signed"})`);
