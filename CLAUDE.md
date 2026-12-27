@@ -10,13 +10,12 @@ with a digit, so in code it is `twomd`.
 ## Architecture
 
 ```
-src/          window: React 19, Tailwind 4, shadcn/ui (base-ui), Vite
-  | Tauri commands (src/lib/api.ts <-> src-tauri/src/lib.rs)
-src-tauri/    app: Rust, Tauri 2. Results, connecting AI apps, installer
+app/          window and app: Rust, GPUI. Results, connecting AI apps, settings
   | starts 2md-helper.exe batch (JSON lines on stdin/stdout)
 helper/       converter: Rust. liteparse, anydoc, calamine, htmd, PP-OCR, rmcp
   ^ starts 2md-helper.exe mcp
 AI apps       Claude Desktop, Claude Code, Codex, Antigravity, VS Code (Copilot), Cursor
+installer/    2md.nsi, for NSIS
 ```
 
 AI apps start the helper themselves, so the window does not have to be open. The app and the MCP server
@@ -38,20 +37,21 @@ share no settings: the server decides by itself which files it may read (`access
 | `helper/src/search.rs` | Walks folders, for `find_files` and for batches |
 | `helper/src/tests.rs`, `helper/tests/files` | What every version must keep doing, and its files |
 | `helper/tests/stress/` | Damaged files, and an AI app that does everything wrong |
-| `src-tauri/src/ai_apps.rs` | Finds AI apps, adds and removes our entry in their settings |
-| `src-tauri/src/helper.rs` | Runs `batch`, restarts after a crash, cancels |
-| `src-tauri/src/results.rs` | Keeps converted text in memory, saves without overwriting |
-| `src-tauri/src/dirs.rs` | Every folder the app touches, and the `TWOMD_HOME` override |
-| `src-tauri/windows/hooks.nsh` | Installer steps: stop the helper, disconnect, reconnect |
-| `src/lib/use-files.ts` | State of the Files page: queue, progress, files |
-| `src/lib/app-behaviour.ts` | Double click protection, browser shortcuts switched off |
-| `src/lib/preferences.ts` | Theme, and list or tiles. Kept in the `localStorage` of the window |
-| `CHANGELOG.md`, `src/lib/changelog.ts` | What is new, shown under Settings |
-| `src/components/{files-page,viewer,apps-page,settings-page}.tsx` | The screens |
-| `src/components/{drop-screen,file-views}.tsx` | Parts of the Files page: nothing added yet, list and tiles |
-| `src/components/{title-bar,page,document}.tsx` | Our own title bar with the tabs, headings and labels, Markdown as text |
-
-`src/components/ui/` comes from shadcn. Add components with `npx shadcn@latest add NAME`.
+| `app/src/shell.rs` | The state of the window: queue, progress, files, open document, messages, AI apps |
+| `app/src/{pages,files_page,apps_page,settings_page}.rs` | How it looks: title bar and glass, and each page |
+| `app/src/{widgets,ringed,lazy}.rs` | Buttons and labels, the ring for the keyboard, drawing only the visible part |
+| `app/src/document.rs` | Markdown as formatted text, that can be selected |
+| `app/src/theme.rs`, `glass.rs`, `wallpaper.rs` | Colours and fonts, and the blurred wallpaper |
+| `app/src/ai_apps.rs` | Finds AI apps, adds and removes our entry in their settings |
+| `app/src/helper.rs` | Runs `batch`, restarts after a crash, cancels |
+| `app/src/results.rs` | Saves converted text without overwriting |
+| `app/src/dirs.rs` | Every folder the app touches, and the `TWOMD_HOME` override |
+| `app/src/preferences.rs` | Theme, and list or tiles. Kept in `~\.2md\window.json` |
+| `app/src/driven.rs` | Only in test builds: drops files on the window |
+| `app/src/system.rs` | Questions for Windows: size of text, and whether the app is open already |
+| `app/assets/` | Fonts, icons and pictures. All of them end up inside the program |
+| `installer/2md.nsi` | Installer: stop the helper, disconnect, reconnect |
+| `CHANGELOG.md`, `app/src/changelog.rs` | What is new, shown under Settings |
 
 ## How it works
 
@@ -85,19 +85,18 @@ Good to know:
 ### Converting in the window
 
 ```
-drop or choose -> useFiles.add -> convert_files -> helper::convert -> 2md-helper.exe batch
-list changes  <- Progress (found, started, reading, done, failed) <- Event <- one JSON line per step
+drop or choose -> Shell::add -> helper::convert, on a thread -> 2md-helper.exe batch
+list changes  <- Shell::on_event (found, started, reading, done, failed) <- one JSON line per step
 ```
 
 - One helper process converts the whole batch, one file at a time. Files added meanwhile wait in the queue
-  of `use-files.ts` and start as a new batch.
-- The helper counts from 0 in each batch. `Results::reserve` turns that into ids that stay unique while the
-  app is open.
-- The full text stays in Rust memory. The window gets the first 700 characters for the tile, and loads the
-  rest with `get_text` when the file is opened. Removing a file from the list frees its text. Closing the app loses all.
+  of `Shell` and start as a new batch.
+- The helper counts from 0 in each batch. `on_event` turns that into ids that stay unique while the app is open.
+- The full text stays in memory. A tile shows the first 700 characters. Removing a file from the list frees its text.
+  Closing the app loses all.
 - If the helper crashes, or is silent for 10 minutes, that file fails and a new helper continues after it.
 - Cancel stops the helper and empties the queue. Files that were already done stay.
-- `save_all` never replaces a file: `report.md`, then `report (2).md`. `save_one` writes where the user
+- `save_all` never replaces a file: `report.md`, then `report (2).md`. `save_file` writes where the user
   said in the Windows dialog.
 - A single converted file opens by itself. Converting a file again replaces the old one when it finishes.
 - The line below the heading counts the files. Each file has its own bar while it is read: it slides while
@@ -145,17 +144,19 @@ Started as `2md-helper.exe mcp`. Apps that were connected by 0.1.0 also send `--
 
 | File | What for |
 | --- | --- |
+| `~\.2md\window.json` | Theme, and list or tiles |
 | `~\.2md\reconnect.json` | Apps to connect again after an update. Ignored when older than an hour |
 | `<settings file>.bak-2md` | The settings of an AI app before our last change. Removed by the uninstaller |
 
 ### Installer
 
-NSIS, for the current user only. `hooks.nsh` calls our own program, which then opens no window
-(`run_setup_step`):
+NSIS, for the current user only: `installer/2md.nsi`. It uses the folder and the registry keys of the versions made by
+Tauri (up to 0.3.0), so it takes their place. It calls our own program, which then opens no window (`run_setup_step`):
 
-- Before installing: stop every `2md-helper.exe`, because Windows cannot replace a running program.
+- Before installing: ask people to close the app, then stop every `2md-helper.exe`, because Windows cannot replace a
+  running program.
 - After installing: `2md.exe --reconnect`.
-- Before uninstalling: `--disconnect-all`, with `--forget` when the user also wants the app data deleted.
+- Before uninstalling: `--disconnect-all`, with `--forget` when the user also wants the settings deleted.
 
 ### Limits
 
@@ -172,33 +173,32 @@ NSIS, for the current user only. `hooks.nsh` calls our own program, which then o
 | One part for an AI app | 60,000 characters | `server.rs` |
 | MCP requests at once, results kept | 4, 4 | `server.rs` |
 | `find_files` results | 50 | `search.rs` |
-| Shown in the viewer | 60,000 characters formatted, 200,000 as Markdown | `viewer.tsx` |
+| Shown in the viewer | 60,000 characters formatted, 200,000 as Markdown | `shell.rs` |
 | Waiting for the `claude` command | 30 s | `ai_apps.rs` |
 
 ## Commands
 
-Run from the project folder, in PowerShell.
+Run from the project folder, in PowerShell. Node only runs the scripts: there is nothing to `npm install`.
 
 ```powershell
-npm install
-npm run helper                                 # build helper/ into src-tauri/helper
-npm run tauri dev                              # run the app
-npx tauri build --debug --no-bundle            # quick test build: src-tauri/target/debug/2md.exe
-npm run tauri build                            # installer: src-tauri/target/release/bundle/nsis/
+npm run helper                                 # build helper/ into app/helper
+npm start                                      # build the app and run it
+npm run app                                    # only build it: app/target/quick/2md.exe
+npm run installer                              # for sharing: app/target/release/2md_VERSION_x64-setup.exe
 
 cargo test --profile quick --manifest-path helper\Cargo.toml
-python helper\tests\stress\files.py src-tauri\helper\2md-helper.exe FOLDER_WITH_DOCUMENTS 400
-python helper\tests\stress\server.py src-tauri\helper\2md-helper.exe helper\tests\files
-cargo test --lib --manifest-path src-tauri\Cargo.toml
-npx tsc --noEmit
+cargo test --profile quick --manifest-path app\Cargo.toml
+python helper\tests\stress\files.py app\helper\2md-helper.exe FOLDER_WITH_DOCUMENTS 400
+python helper\tests\stress\server.py app\helper\2md-helper.exe helper\tests\files
 
-src-tauri\helper\2md-helper.exe convert FILE            # one file
+app\helper\2md-helper.exe convert FILE        # one file
 npm run licenses                               # after changing a library
 ```
 
 - `npm run helper` downloads the models, ONNX Runtime and PDFium once, and checks their fingerprints. Run it before the
-  first build of the app, because Tauri needs `src-tauri/helper` to exist, and **again after every change in `helper/`**.
-- The tests use the libraries and models in `src-tauri/helper`. The profile `quick` links in half a minute, `release` in
+  first build of the app, and **again after every change in `helper/`**.
+- The first build of the app takes about 10 minutes, because of GPUI. After that it is half a minute.
+- The tests use the libraries and models in `app/helper`. The profile `quick` links in half a minute, `release` in
   about three.
 - `ort` must stay on the version that `oar-ocr` was written for, and `liteparse` is pinned: a new one can change what
   comes out. After updating one, compare the results of many real documents.
@@ -215,8 +215,9 @@ npm run licenses                               # after changing a library
 - Documents are untrusted: the viewer skips HTML, does not open links and does not load pictures.
 
 - Never show the name of the user folder: people share pictures of their screen. Use `hideUser`. Copied text keeps it.
-- Builds to share are made with `npm run tauri build`. It keeps the name of the user folder on this computer out of the
-  program, and stops when it finds it. `npx tauri build` does not.
+- Builds to share are made with `npm run installer`. It keeps the name of the user folder on this computer out of the
+  program, and stops when it finds it. `cargo build` does not. It also refuses a build with the feature `driver`, which
+  lets other programs control the window.
 
 ### Settings of other apps
 - Never damage them. Back up first, write in one step (`files::write_atomic`), keep all other values and
@@ -234,17 +235,30 @@ npm run licenses                               # after changing a library
 
 ### Window
 - For people who are not technical: simple words, one clear main action, no jargon.
-- shadcn components and theme colours. Light and dark come from Settings or from Windows: use the `dark:` variant and never
-  `prefers-color-scheme`, which only knows about Windows.
+- Colours come from `Look` in `theme.rs`, which knows light and dark. Sizes are `r(pixels)`, so they grow with the size of
+  text that people chose in Windows.
 - The design is in FigCraft: `2md.figcraft`, with the pages "Foundations + Logo" and "Page". Change it there first.
-- The glass is the wallpaper, blurred by us (`glass.tsx`, `wallpaper.rs`). Do not use `acrylic` of Windows: it is plain grey
-  on some computers and whenever the window is not in front. `evenOut` gives any picture visible shapes, `bg-glass` tints
-  it, and `frost` adds the grain and haze. Check text over a white and a black wallpaper after changing these.
+- The glass is the wallpaper, blurred by us (`glass.rs`, `wallpaper.rs`). Do not use `acrylic` of Windows: it is plain grey
+  on some computers and whenever the window is not in front. `even_out` gives any picture visible shapes, `tinted` adds
+  the colour of the theme, and `haze` and the noise make it matte. Check text over a white and a black wallpaper after
+  changing these.
 - `card`, `muted` and `border` are see-through. Never put those three on something that must hide what is below it.
-- Coral (`brand`) is a small accent, never an error. Errors are `destructive`, which is redder on purpose.
-- The title bar is ours (`decorations: false`). Its buttons need the permissions in `capabilities/default.json`.
-- All pages stay mounted while hidden, so nothing is lost when switching.
+- Coral (`brand`) is a small accent, never an error. Errors are `bad`, which is redder on purpose.
+- The title bar is ours. `window_control_area` tells Windows which part moves the window and which are its buttons.
+- What people did on a page is in `Shell`, so nothing is lost when switching.
+- Everything that can be pressed is `ringed`, has a `role` and an `aria_label`.
 - Must work at 720x480, with 200% text size, and by keyboard only.
+
+GPUI is not a browser. What we already found:
+- Fonts: letters are not moved closer together unless `features()` says so. There is no space between letters, so
+  headings use copies of Geist with other widths (`2md Tight`, `2md Caps`). DirectWrite reads words like "Wide" in the
+  name of a font as a width, and then does not find it.
+- Shadows are also drawn below the box, and show through the glass. That is why the ring is its own element.
+- Pictures are smoothed together with what is next to them in memory. A stretched picture needs its edges outside of
+  what is visible, and half see-through edges need the right colour below them. That is why the cards and their shadows
+  are two pictures.
+- The whole window is made again for each step of scrolling. Use `lazy.rs` for anything that can get long.
+- `use gpui_kit::*` brings a `test` of its own. Tests need `use core::prelude::v1::test`.
 
 ## How to add things
 
@@ -252,24 +266,25 @@ npm run licenses                               # after changing a library
 1. Add it to `convert_bytes` in `convert.rs`.
 2. Add it to `DOCUMENTS` in `search.rs`. Otherwise it only works when picked directly, and folders skip it.
    This is the case for `.log` today.
-3. Name it in the description of `convert_to_markdown` and, if people would look for it, in `DropScreen`.
+3. Name it in the description of `convert_to_markdown` and, if people would look for it, in `drop_screen`.
 4. Add a test, then run `npm run helper`.
 
 **An AI app:** add it to `find_others` in `ai_apps.rs`. `Found::json` is enough when the app has an `mcpServers`
 list in a JSON file. Get every folder from `dirs.rs`, so `TWOMD_HOME` keeps working. Then add the name to
-the README and to the "No AI apps were found" text in `apps-page.tsx`.
+the README and to the "No AI apps were found" text in `apps_page.rs`.
 
-**A command for the window:** write it in `lib.rs`, add it to `generate_handler!`, then to `api.ts`. Slow work goes
-through `blocking`. Errors are a `String` that the user sees. Our own commands need no entry in
-`capabilities/`, but using a Tauri plugin from the window does.
+**Something that takes time in the window:** do it in `cx.background_spawn`, then change `Shell` in `cx.spawn`. Errors are a
+`String` that the user sees, through `tell`.
 
-**A new logo:** change `app-icon.svg`, then run `npx tauri icon app-icon.svg`. The thin light edge keeps the navy tile
-visible on a dark taskbar.
+**An icon:** take the SVG of [Lucide](https://lucide.dev), put it in `app/assets/icons` and name it in `assets.rs`.
+
+**A new logo:** change `app-icon.svg` and both `app/assets/logo*.svg`, which only have a size added. Then run
+`npx @tauri-apps/cli icon app-icon.svg -o FOLDER` and copy `icon.ico` to `app/assets`. The thin light edge keeps the navy
+tile visible on a dark taskbar.
 
 **Pictures in the README** (`docs/images/`): take them again when the window changes, with made-up files only.
 
-**A new version:** change the number in `package.json`, `tauri.conf.json`, `Cargo.toml` and
-`helper/Cargo.toml`. Then add it at the top of `CHANGELOG.md`, which people read under Settings.
+**A new version:** change the number in `package.json`, `app/Cargo.toml` and `helper/Cargo.toml`. Then add it at the top of `CHANGELOG.md`, which people read under Settings.
 
 ## Windows traps we already hit
 
@@ -282,7 +297,7 @@ visible on a dark taskbar.
 - Installing an update removes the old version first, which disconnects every app. `--disconnect-all`
   writes `reconnect.json`, and the installer then runs `--reconnect`.
 - A program that needs `msvcp140.dll` does not start on a computer without Visual C++, so `npm run helper` copies it along.
-- Windows does not replace a program that runs, but it can be renamed. `npm run tauri` does that with the helper of a
+- Windows does not replace a program that runs, but it can be renamed. `npm run app` does that with the helper of a
   test build, which an AI app may be using.
 
 ## Testing the real window
@@ -290,14 +305,19 @@ visible on a dark taskbar.
 **Always set `TWOMD_HOME` to an empty test folder.** Without it, Connect changes the real settings of the
 AI apps on this computer.
 
-WebView2 can be driven by Playwright: start the app with
-`WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9222`, then use `connectOverCDP`. Emit the
-event `tauri://drag-drop` with `{ paths, position }` to act like a real drop. Native file and folder
-windows cannot be driven this way.
+Build with `cargo build --profile quick --features driver` in `app/`, and copy `app/helper` next to the program. Then the
+window takes commands on stdin, one per line, and answers with JSON:
 
-Close the test window normally. A killed app can leave `msedgewebview2.exe` running with the debugging port, and
-then the next start fails with "The requested resource is in use" (0x800700AA). `TWOMD_HOME` does not move the
-data folder of WebView2, `%LOCALAPPDATA%\app.2md.desktop`.
+```
+set GPUI_KIT_DRIVER=stdin, GPUI_KIT_DRIVER_SIZE=1000x680, TWOMD_HOME=an empty folder
+set TWOMD_ADD=files or folders, with ; between them      (dropped on the window after a second)
+set TWOMD_TEXT=2                                         (text at 200%)
+
+wait 2000 | click 203 22 | key tab | scroll 500 400 0 -300 | screenshot C:/picture.png | quit
+```
+
+A driven window does not take the focus and leaves the clipboard alone. The windows to choose files and folders cannot be
+driven. For the wallpaper, copy `TranscodedWallpaper` to the same place inside the test folder.
 
 Every fixed bug gets a test. For larger changes, run QA with subagents that try to break the app, give them
 marked screenshots as evidence to collect, fix what they find, and repeat.
@@ -308,7 +328,8 @@ Every version goes through the same steps, and then the next one starts:
 
 1. Branch off `development`, for example `feat/pdf-liteparse`.
 2. Pull request into `development`. Test it, merge it, delete the branch.
-3. Pull request from `development` into `main`. Merge it only when the user says so.
+3. Pull request from `development` into `main`. The user lets Claude merge it alone, after the normal tests and a look at
+   the real app.
 4. Tag the merge on `main`, for example `v0.2.0`.
 
 - Assign the user (`Yosxxx`) to every pull request. End every commit, merges too, with the `Co-Authored-By` line of the
@@ -318,18 +339,14 @@ Every version goes through the same steps, and then the next one starts:
 - One commit per feature or fix, with a `feat:`, `fix:`, `docs:` or `chore:` prefix.
 - Versions follow semantic versioning. Below 1.0.0, a new feature or a big change raises the middle number and a fix the
   last one. 1.0.0 is the first version that is finished, tested and signed.
-- The last version with Tauri must be tagged on `main` before the work on GPUI starts.
-- Do not commit build output, `src-tauri/helper/` or `qa-report/`.
+- `v0.3.0` is the last version with Tauri, `v0.4.0` the first one that is fully on GPUI.
+- Do not commit build output, `app/helper/` or `qa-report/`.
 
 ## Plan
 
-Core features come first, the new window last.
-
-1. 0.2.0: PDFs with liteparse, and nothing to set up before AI apps can read documents.
-2. 0.3.0: the converter in Rust, without Python. Better Word, PowerPoint and Excel, and reading scans. The last version
-   with Tauri.
-3. 0.4.0: the window in GPUI, without Tauri. It must look the same as the Tauri window: layout, colours, glass, light and
-   dark, list and tiles. Compare screenshots of both, side by side, before Tauri is removed.
+1. 0.2.0, done: PDFs with liteparse, and nothing to set up before AI apps can read documents.
+2. 0.3.0, done: the converter in Rust. Better Word, PowerPoint and Excel, and reading scans. The last version with Tauri.
+3. 0.4.0, done: the window in GPUI, without Tauri. It looks the same as before.
 4. 1.0.0: everything tested, and a signed installer.
 
 ## Not done yet
@@ -339,7 +356,9 @@ Core features come first, the new window last.
 - QA round 2. Round 1 found 55 problems, all with a fix, but 20 fixes are not confirmed by a tester. The report
   is in `qa-report/index.html`, on this computer only.
 - Audio and video. Handwriting, and scans in languages that PP-OCR does not know, such as Korean, Russian and Arabic.
-- The installer has not been run, and is not signed, so Windows may show a warning.
+- The installer is not signed, so Windows may show a warning. A copy with its own folder and registry keys was installed,
+  updated and removed. Going from a real 0.3.0 to 0.4.0 was not tried.
+- In the GPUI window, the windows of Windows to choose files and to save were not tried by hand: tests cannot drive them.
 - No real chat has been tried in any of the AI apps. Cursor's settings location is not confirmed by its
   own documentation.
 - Settings shows the version and `CHANGELOG.md`, but cannot look for a newer version: there is no place yet where

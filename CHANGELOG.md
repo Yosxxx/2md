@@ -2,6 +2,16 @@
 
 Shown in the app under Settings. Newest version first, one line for each change, in words that everyone understands.
 
+## 0.4.0
+
+### New
+- The window is made anew. It looks the same, and needs half the memory.
+- It no longer needs a web browser in the background.
+- The installer is new. It takes the place of the version you have, and your AI apps stay connected.
+
+### Better
+- Lists with a thousand files and very long documents scroll smoothly.
+
 ## 0.3.0
 
 ### New

@@ -1,6 +1,6 @@
 // `npm run licenses`. Gathers the licence texts of everything we ship into LICENSES/.
 import { spawnSync } from "node:child_process";
-import { copyFileSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -9,7 +9,7 @@ const out = join(root, "LICENSES");
 const LICENSE = /^(licen[cs]e|copying|notice|unlicense|authors)/i;
 
 const packages = new Map();
-for (const project of ["helper", "src-tauri"]) {
+for (const project of ["helper", "app"]) {
   const run = spawnSync("cargo", ["metadata", "--format-version", "1", "--locked", "--filter-platform", "x86_64-pc-windows-msvc"], {
     cwd: join(root, project),
     encoding: "utf8",
@@ -46,7 +46,6 @@ const line = "=".repeat(78);
 const parts = [...texts].map(([text, names]) => `${line}\n${names.join("\n")}\n${line}\n\n${text}`);
 parts.push(`${line}\nPackages without a licence text of their own. The licence is named in brackets.\n${line}\n\n${without.join("\n")}`);
 writeFileSync(join(out, "rust-packages.txt"), `${parts.join("\n\n\n")}\n`);
-copyFileSync(join(root, "node_modules/@fontsource-variable/geist/LICENSE"), join(out, "geist-font-OFL.txt"));
 const runtime = join(root, "helper", "models", "onnxruntime-win-x64-1.31.1");
 const notices = ["LICENSE", "ThirdPartyNotices.txt"].map((name) => readFileSync(join(runtime, name), "utf8"));
 writeFileSync(join(out, "onnxruntime-MIT.txt"), notices.join("\n\n"));
