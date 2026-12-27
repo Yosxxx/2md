@@ -1,4 +1,3 @@
-import json
 import sys
 import zipfile
 from pathlib import Path
@@ -31,20 +30,27 @@ def _docx(path: Path, text: str) -> None:
         archive.writestr("word/document.xml", body)
 
 
-def make_pdf(path: Path, text: str, pages: int = 1, columns: int = 1) -> None:
-    """The same page a number of times. With several columns it looks like a table."""
-    lines = [(72 + 150 * column, 720 - 20 * row) for row in range(columns * 4 - 3) for column in range(columns)]
-    stream = "\n".join(f"BT /F1 {18 if columns == 1 else 9} Tf {x} {y} Td ({text}) Tj ET" for x, y in lines).encode()
-    kids = b" ".join(b"%d 0 R" % (5 + number) for number in range(pages))
+def make_pdf(path: Path, *pages: str | list[tuple]) -> None:
+    """One page for each argument: a line of text, or a list of (x, y, size, text).
+
+    Words are placed apart without a space between them, as many real PDFs do.
+    """
+    kids = b" ".join(b"%d 0 R" % (4 + 2 * number) for number in range(len(pages)))
     objects = [
         b"<< /Type /Catalog /Pages 2 0 R >>",
-        b"<< /Type /Pages /Kids [%s] /Count %d >>" % (kids, pages),
-        b"<< /Length %d >>\nstream\n%s\nendstream" % (len(stream), stream),
+        b"<< /Type /Pages /Kids [%s] /Count %d >>" % (kids, len(pages)),
         b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
-    ] + [
-        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 3 0 R "
-        b"/Resources << /Font << /F1 4 0 R >> >> >>"
-    ] * pages
+    ]
+    for number, page in enumerate(pages):
+        lines = [(72, 720, 18, page)] if isinstance(page, str) else page
+        stream = "\n".join(
+            f"BT /F1 {size} Tf {x} {y} Td [({') -250 ('.join(text.split())})] TJ ET" for x, y, size, text in lines
+        ).encode()
+        objects.append(
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents %d 0 R "
+            b"/Resources << /Font << /F1 3 0 R >> >> >>" % (5 + 2 * number)
+        )
+        objects.append(b"<< /Length %d >>\nstream\n%s\nendstream" % (len(stream), stream))
     out, offsets = b"%PDF-1.4\n", []
     for number, body in enumerate(objects, 1):
         offsets.append(len(out))
@@ -77,10 +83,3 @@ def docs(tmp_path: Path) -> Path:
     slide.shapes.title.text = "Hello from PowerPoint"
     deck.save(folder / "slides.pptx")
     return folder
-
-
-@pytest.fixture
-def settings(tmp_path: Path, docs: Path) -> Path:
-    path = tmp_path / "settings.json"
-    path.write_text(json.dumps({"allowedFolders": [str(docs)]}), encoding="utf-8")
-    return path

@@ -1,13 +1,12 @@
-import { CopyIcon, FolderIcon, FolderPlusIcon, XIcon } from "lucide-react";
+import { CopyIcon } from "lucide-react";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { gutter, PageHeading, SectionLabel, StatusDot } from "@/components/page";
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { Item, ItemActions, ItemContent, ItemDescription, ItemMedia, ItemTitle } from "@/components/ui/item";
+import { Item, ItemActions, ItemContent, ItemDescription, ItemTitle } from "@/components/ui/item";
 import { Spinner } from "@/components/ui/spinner";
-import { api, fileName, type AiApp, type Settings } from "@/lib/api";
-import { hideUser, isUserFolder } from "@/lib/private";
+import { api, type AiApp } from "@/lib/api";
+import { hideUser } from "@/lib/private";
 import { cn } from "@/lib/utils";
 
 const statusText: Record<AiApp["status"], string> = {
@@ -27,23 +26,15 @@ const copy = (text: string) =>
 const row = "rounded-none border-x-0 border-t border-b-0 border-border px-4 py-3 first:border-t-0";
 
 export function AppsPage() {
-  const [folders, setFolders] = useState<string[]>();
-  const [folderProblem, setFolderProblem] = useState<string>();
   const [apps, setApps] = useState<AiApp[]>();
   const [appsProblem, setAppsProblem] = useState<string>();
-  /** The app or folder that is being changed right now. */
+  /** The app that is being changed right now. */
   const [busy, setBusy] = useState<string>();
   /** Apps that were changed and may need a restart. */
   const [changed, setChanged] = useState<string[]>([]);
   const [manual, setManual] = useState<string>();
 
-  const showFolders = useCallback((settings: Settings) => {
-    setFolders(settings.allowedFolders);
-    setFolderProblem(undefined);
-  }, []);
-
   const refresh = useCallback(() => {
-    api.getSettings().then(showFolders, (error) => setFolderProblem(String(error)));
     api.aiApps().then(
       (apps) => {
         setApps(apps);
@@ -51,7 +42,7 @@ export function AppsPage() {
       },
       (error) => setAppsProblem(String(error)),
     );
-  }, [showFolders]);
+  }, []);
 
   // An AI app may have been installed or changed while this window was in the background.
   useEffect(() => {
@@ -79,71 +70,15 @@ export function AppsPage() {
       setChanged((ids) => [...ids.filter((id) => id !== app.id), app.id]);
     });
 
-  const example = `Find the newest document in my ${folders?.[0] && !isUserFolder(folders[0]) ? fileName(folders[0]) || folders[0] : "Documents"} folder and summarize it.`;
+  const example = "Find the newest document in my Documents folder and summarize it.";
 
   return (
     <>
       <PageHeading title="Connect AI">
-        Your AI apps can open documents in the folders you choose, and nowhere else. The text they read is sent to that app.
+        Connect an app, and it can find and read the documents on this computer. The text it reads is sent to that app.
       </PageHeading>
       <div className={cn("grid grid-cols-[minmax(0,1fr)] gap-7 pb-10", gutter)}>
-        <Step
-          title="1. Folders your AI can read"
-          action={
-            !folderProblem && (
-              <Button
-                variant={folders?.length === 0 ? "default" : "outline"}
-                onClick={() => run("folders", async () => showFolders(await api.addFolder()))}
-              >
-                <FolderPlusIcon /> Add folder
-              </Button>
-            )
-          }
-        >
-          {!folderProblem && folders?.length === 0 && (
-            <p className="px-4 py-3 text-muted-foreground">No folders yet. Add one, so your AI apps can find your documents.</p>
-          )}
-          {folderProblem ? (
-            <Alert variant="destructive" className="rounded-none border-0 bg-transparent px-4 py-3">
-              <AlertTitle>Your folder list cannot be used</AlertTitle>
-              <AlertDescription className="grid gap-2 wrap-anywhere">
-                {folderProblem} No app can read your documents until this is fixed.
-                <Button
-                  variant="outline"
-                  className="justify-self-start"
-                  onClick={() => run("folders", async () => showFolders(await api.resetSettings()))}
-                >
-                  Start with an empty list
-                </Button>
-              </AlertDescription>
-            </Alert>
-          ) : (
-            folders?.map((folder) => (
-              <Item key={folder} className={row}>
-                <ItemMedia>
-                  <FolderIcon className="size-4 text-muted-foreground" />
-                </ItemMedia>
-                <ItemContent className="min-w-0">
-                  <ItemTitle className="line-clamp-none wrap-anywhere">{isUserFolder(folder) ? "Your user folder" : fileName(folder) || folder}</ItemTitle>
-                  <ItemDescription className="line-clamp-none text-[0.8125rem] wrap-anywhere">{hideUser(folder)}</ItemDescription>
-                </ItemContent>
-                <ItemActions>
-                  <Button
-                    variant="ghost"
-                    size="icon-sm"
-                    aria-label={`Remove ${hideUser(folder)}`}
-                    title="Remove"
-                    onClick={() => run(folder, async () => showFolders(await api.removeFolder(folder)))}
-                  >
-                    <XIcon />
-                  </Button>
-                </ItemActions>
-              </Item>
-            ))
-          )}
-        </Step>
-
-        <Step title="2. Your AI apps">
+        <Step title="1. Your AI apps">
           {!apps && !appsProblem && <Spinner className="m-4 text-muted-foreground" />}
           {appsProblem && <p className="px-4 py-3 text-destructive">{appsProblem}</p>}
           {apps?.length === 0 && (
@@ -196,9 +131,9 @@ export function AppsPage() {
           )}
         </Step>
 
-        <Step title="3. Restart the app and ask">
+        <Step title="2. Restart the app and ask">
           <p className="px-4 py-3 text-muted-foreground">
-            Close the AI app completely and open it again. After that, folder changes work right away. Try asking:
+            Close the AI app completely and open it again. Then try asking:
           </p>
           <Item className={row}>
             <ItemContent className="min-w-0">
@@ -211,18 +146,22 @@ export function AppsPage() {
             </ItemActions>
           </Item>
         </Step>
+
+        <Step title="What stays private">
+          <p className="px-4 py-3 text-muted-foreground">
+            Apps can read all documents in your user folder and on other drives, so only connect apps you trust. They cannot read
+            hidden folders, AppData (where browsers keep passwords), Windows and program folders, or network drives.
+          </p>
+        </Step>
       </div>
     </>
   );
 }
 
-function Step({ title, action, children }: { title: string; action?: ReactNode; children: ReactNode }) {
+function Step({ title, children }: { title: string; children: ReactNode }) {
   return (
     <section className="grid grid-cols-[minmax(0,1fr)] gap-3 text-sm">
-      <div className="flex min-h-8 flex-wrap items-center justify-between gap-x-4 gap-y-2">
-        <SectionLabel>{title}</SectionLabel>
-        {action}
-      </div>
+      <SectionLabel>{title}</SectionLabel>
       <div className="overflow-hidden rounded-xl border bg-card">{children}</div>
     </section>
   );

@@ -3,10 +3,7 @@ mod dirs;
 mod files;
 mod helper;
 mod results;
-mod settings;
 mod wallpaper;
-
-use std::path::PathBuf;
 
 use serde::Serialize;
 use tauri::ipc::Channel;
@@ -16,11 +13,6 @@ use tauri_plugin_dialog::DialogExt;
 use ai_apps::{AiApp, Server};
 use helper::{Cancel, Event};
 use results::{Document, Results};
-use settings::Settings;
-
-fn settings_file() -> Result<PathBuf, String> {
-    dirs::settings_file().ok_or_else(|| "Could not find your user folder.".into())
-}
 
 /// Run file and process work off the main thread, so the window never freezes.
 async fn blocking<T: Send + 'static>(
@@ -157,35 +149,8 @@ async fn save_all(
     Ok(Some(folder.to_string_lossy().into_owned()))
 }
 
-#[tauri::command]
-async fn get_settings() -> Result<Settings, String> {
-    blocking(|| settings::load(&settings_file()?)).await
-}
-
-#[tauri::command]
-async fn add_folder(app: AppHandle) -> Result<Settings, String> {
-    let path = settings_file()?;
-    match app.dialog().file().blocking_pick_folder() {
-        Some(folder) => {
-            let folder = folder.into_path().map_err(|err| err.to_string())?;
-            settings::add_folder(&path, &folder.to_string_lossy())
-        }
-        None => settings::load(&path),
-    }
-}
-
-#[tauri::command]
-async fn remove_folder(folder: String) -> Result<Settings, String> {
-    blocking(move || settings::remove_folder(&settings_file()?, &folder)).await
-}
-
-#[tauri::command]
-async fn reset_settings() -> Result<Settings, String> {
-    blocking(|| settings::reset(&settings_file()?)).await
-}
-
 fn server() -> Result<Server, String> {
-    Ok(Server { helper: helper::path()?, settings: settings_file()? })
+    Ok(Server { helper: helper::path()? })
 }
 
 #[tauri::command]
@@ -267,10 +232,6 @@ pub fn run() {
             discard_results,
             save_one,
             save_all,
-            get_settings,
-            add_folder,
-            remove_folder,
-            reset_settings,
             ai_apps,
             connect_app,
             disconnect_app,

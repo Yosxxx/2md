@@ -2,6 +2,16 @@
 
 Shown in the app under Settings. Newest version first, one line for each change, in words that everyone understands.
 
+## 0.2.0
+
+### New
+- PDFs are much better: words no longer stick together, and headings, lists and tables are kept.
+- Long PDFs are much faster: 300 pages take seconds.
+- Nothing to set up for AI apps. Click Connect, and they can read documents in your user folder and on other drives.
+
+### Changed
+- The list of folders for AI apps is gone. Hidden folders, AppData, Windows and program folders, and network drives stay private.
+
 ## 0.1.0
 
 ### New

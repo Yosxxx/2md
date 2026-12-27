@@ -6,7 +6,7 @@ import os
 import queue
 import re
 import zipfile
-from collections.abc import Callable, Iterator
+from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -21,6 +21,7 @@ AUDIO_AND_VIDEO = {".mp3", ".wav", ".m4a", ".mp4"}
 TEXT = {".txt", ".md", ".csv", ".tsv", ".json", ".xml", ".html", ".htm", ".ipynb", ".log"}
 
 MEGABYTE = 1024 * 1024
+MAX_PDF = 512 * MEGABYTE
 TOO_LARGE = "This file is too large to convert, or unpacks to something huge."
 
 # Older formats that nothing here can read, with the program that can save a newer one.
@@ -36,22 +37,21 @@ def _create():
     from markitdown import ArchiveLimits, MarkItDown, PdfLimits
 
     from .fixes import EmailConverter, improve_tables
-    from .progress import watch_pages
+    from .pdf import PdfReader
     from .sheets import CsvConverter, SheetConverter
 
     improve_tables()
-    watch_pages()
     converter = MarkItDown(
         enable_plugins=False,
         # The defaults refuse a 300-page PDF and a Word file with a video in it. Tiny
         # files that unpack to something huge are still stopped by the compression ratio.
         archive_limits=ArchiveLimits(max_member_bytes=512 * MEGABYTE, max_total_bytes=1024 * MEGABYTE),
         pdf_limits=PdfLimits(
-            max_input_bytes=512 * MEGABYTE, max_total_chars=50_000_000, max_output_chars=50_000_000
+            max_input_bytes=MAX_PDF, max_total_chars=50_000_000, max_output_chars=50_000_000
         ),
     )
     # Lower numbers are tried first. MarkItDown's own converters start at 0.
-    for own in (SheetConverter(), CsvConverter(), EmailConverter()):
+    for own in (PdfReader(), SheetConverter(), CsvConverter(), EmailConverter()):
         converter.register_converter(own, priority=-1.0)
     return converter
 
@@ -117,11 +117,8 @@ def clean(text: str) -> str:
     return text.encode("utf-8", "replace").decode("utf-8")
 
 
-def convert_file(path: Path, report: Callable[[int], None] | None = None) -> str:
-    """Return the file's contents as Markdown, or raise HelperError.
-
-    `report` is called with the percentage that is done. Only for PDFs: others are quick.
-    """
+def convert_file(path: Path) -> str:
+    """Return the file's contents as Markdown, or raise HelperError."""
     system_path = to_system(path)
     if os.path.isdir(system_path):
         raise HelperError("This is a folder. Choose a file inside it.")
@@ -134,19 +131,18 @@ def convert_file(path: Path, report: Callable[[int], None] | None = None) -> str
         raise HelperError(f"Open this file in {program} and save it as {newer} first.")
     if os.path.getsize(system_path) == 0:
         raise HelperError("This file is empty.")
+    if path.suffix.lower() == ".pdf" and os.path.getsize(system_path) > MAX_PDF:
+        raise HelperError(TOO_LARGE)
 
     with _borrow() as converter:
         from .fixes import tidy_zip
-        from .progress import report_pages
         from markitdown import ResourceLimitExceeded, StreamInfo, UnsupportedFormatException
 
         try:
             _refuse_zip_bombs(system_path)
             is_text = path.suffix.lower() in TEXT
             info = StreamInfo(charset=_text_encoding(system_path)) if is_text else None
-            # Not for PDFs inside a zip file, where each one would start at zero again.
-            with report_pages(report if path.suffix.lower() == ".pdf" else None):
-                text = converter.convert_local(system_path, stream_info=info).markdown
+            text = converter.convert_local(system_path, stream_info=info).markdown
             if path.suffix.lower() == ".zip":
                 text = tidy_zip(path, system_path, text)
         except HelperError:
