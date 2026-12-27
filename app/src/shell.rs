@@ -478,14 +478,11 @@ impl Shell {
         let folder = PathBuf::from(&file.path).parent().map(PathBuf::from).unwrap_or_default();
         let chosen = cx.prompt_for_new_path(&folder, Some(&results::markdown_name(&file.path)));
         cx.spawn(async move |this, cx| {
-            let Ok(Ok(Some(mut path))) = chosen.await else { return };
-            if path.extension().is_none() {
-                path.set_extension("md");
-            }
-            let saved = cx.background_spawn(async move { std::fs::write(&path, text.as_bytes()) }).await;
+            let Ok(Ok(Some(path))) = chosen.await else { return };
+            let saved = cx.background_spawn(async move { results::save_as(&path, &text) }).await;
             let _ = this.update(cx, |this, cx| match saved {
-                Ok(()) => this.tell(true, "Saved", None, cx),
-                Err(error) => this.tell(false, format!("Could not save the file: {error}"), None, cx),
+                Ok(path) => this.tell(true, format!("Saved as {}", path.file_name().unwrap_or_default().to_string_lossy()), None, cx),
+                Err(problem) => this.tell(false, hide_user(&problem), None, cx),
             });
         })
         .detach();
