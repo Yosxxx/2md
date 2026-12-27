@@ -4,7 +4,7 @@ Windows desktop app that turns documents into Markdown, for people (a window) an
 MCP server). The goal: anything to clean `.md` that an AI can read cheaply, installed with one download
 and connected with one click, for people who are not technical.
 
-The app is called "2md", in lower case everywhere people see it. Rust crates and Python packages cannot start
+The app is called "2md", in lower case everywhere people see it. Rust crates cannot start
 with a digit, so in code it is `twomd`.
 
 ## Architecture
@@ -14,27 +14,30 @@ src/          window: React 19, Tailwind 4, shadcn/ui (base-ui), Vite
   | Tauri commands (src/lib/api.ts <-> src-tauri/src/lib.rs)
 src-tauri/    app: Rust, Tauri 2. Results, connecting AI apps, installer
   | starts 2md-helper.exe batch (JSON lines on stdin/stdout)
-helper/       converter: Python 3.12, MarkItDown + MCP SDK, packed with PyInstaller
+helper/       converter: Rust. liteparse, anydoc, calamine, htmd, PP-OCR, rmcp
   ^ starts 2md-helper.exe mcp
 AI apps       Claude Desktop, Claude Code, Codex, Antigravity, VS Code (Copilot), Cursor
 ```
 
 AI apps start the helper themselves, so the window does not have to be open. The app and the MCP server
-share no settings: the server decides by itself which files it may read (`access.py`).
+share no settings: the server decides by itself which files it may read (`access.rs`).
 
 ### Where things are
 
 | File | Job |
 | --- | --- |
-| `helper/twomd_helper/convert.py` | `convert_file`: one file to Markdown. Text encodings, size limits, all user-facing errors |
-| `helper/twomd_helper/sheets.py` | Our own Excel and CSV converters |
-| `helper/twomd_helper/fixes.py` | Corrections to MarkItDown: tables, emails, zip files |
-| `helper/twomd_helper/pdf.py` | Reads PDFs with liteparse |
-| `helper/twomd_helper/batch.py` | Many files or folders for the window. The protocol is in its docstring |
-| `helper/twomd_helper/server.py` | MCP tools `convert_to_markdown` and `find_files` |
-| `helper/twomd_helper/access.py` | **Security:** which files AI apps may read |
-| `helper/twomd_helper/search.py` | Walks folders, for `find_files` and for batches |
-| `helper/twomd_helper/paths.py` | Paths over 260 characters |
+| `helper/src/convert.rs` | `convert_file`: one file to Markdown. Size limits, which reader gets which type, user-facing errors |
+| `helper/src/pdf.rs` | PDFs with liteparse, and scans and pictures with PP-OCR |
+| `helper/src/office.rs` | Word, PowerPoint, OpenDocument, RTF, EPUB with anydoc, and what it misses |
+| `helper/src/sheets.rs` | Excel, OpenDocument sheets and CSV: exact values |
+| `helper/src/html.rs` | Web pages with htmd, and our own tables |
+| `helper/src/{text,email,archive}.rs` | Encodings and notebooks, Outlook emails, zip files and zip bombs |
+| `helper/src/batch.rs` | Many files or folders for the window. The protocol is at the top |
+| `helper/src/server.rs` | MCP tools `convert_to_markdown` and `find_files` |
+| `helper/src/access.rs` | **Security:** which files AI apps may read |
+| `helper/src/search.rs` | Walks folders, for `find_files` and for batches |
+| `helper/src/tests.rs`, `helper/tests/files` | What every version must keep doing, and its files |
+| `helper/tests/stress/` | Damaged files, and an AI app that does everything wrong |
 | `src-tauri/src/ai_apps.rs` | Finds AI apps, adds and removes our entry in their settings |
 | `src-tauri/src/helper.rs` | Runs `batch`, restarts after a crash, cancels |
 | `src-tauri/src/results.rs` | Keeps converted text in memory, saves without overwriting |
@@ -54,28 +57,30 @@ share no settings: the server decides by itself which files it may read (`access
 
 ### Converting one file (`convert_file`)
 
-1. Refuse what cannot work, with advice: folders, missing and empty files, audio and video, and old formats
-   (`.doc`, `.rtf`, `.ppt`: save as a newer one first).
-2. Refuse zip bombs. Word, Excel, PowerPoint and EPUB files are zip files too, so this looks at all of them.
-3. For the types in `TEXT`, find the encoding ourselves and pass it on: UTF-16, UTF-8, the code page of this
-   computer, cp1252, then a guess by `charset_normalizer`. MarkItDown's own guess is often wrong.
-4. Convert with MarkItDown, plugins off. Our converters (`PdfReader`, `SheetConverter`, `CsvConverter`,
-   `EmailConverter`) have priority -1, so they are tried before the built-in ones.
-5. For zip files, hide the private folder path and list what was skipped (`tidy_zip`).
-6. No text is an error, because it usually means a scan. Broken characters are replaced (`clean`).
+1. Runs on a thread of its own with a large stack. A library that panics only ends this file.
+2. Refuse what cannot work, with advice: folders, missing and empty files, audio and video, more than 512 MB, zip bombs.
+3. The ending of the name picks the reader in `convert_bytes`. For Office files, what is inside counts more, because
+   people rename files. Anything unknown that looks like plain text is taken as it is.
+4. Text: UTF-16, UTF-8, the code page of this computer, then a guess by `chardetng`.
+5. No text is an error. `tidy` removes double empty lines, not inside code.
 
 Good to know:
 
-- A converter is never shared by two threads. `_borrow` takes one from a pool or creates one.
-- Excel: each sheet is `## Name` and a table. Empty rows and columns are dropped, the first row left is the
-  heading, and hidden sheets are marked `(hidden)`. Formulas show the value that was last saved, so a file
-  from a program that never calculates them has empty cells there.
+- PDFs: liteparse finds spaces, headings, lists and tables. A page is only recognized when its text can only be seen
+  (`pages_to_recognize`): a scan, or letters that make no words. Those pages are read in a second round and put in place
+  of the others, so they never change a good page. If liteparse fails, the reader of anydoc gets a try.
+- Scans: PP-OCRv6 "small" in `models/`, run by `onnxruntime.dll`. Both are only loaded for the first scan. It knows
+  Latin letters, Chinese and Japanese. The models of liteparse itself may not be used: their licence forbids it.
+- `onnxruntime.dll` reports how it is used unless `ORT_DISABLE_TELEMETRY` and `with_telemetry(false)` say no. Keep both.
+- Word: `prepare_word` changes the file in memory before anydoc reads it: levels of "List Bullet 2", rows wrapped in a
+  control, letters of symbol fonts, descriptions of pictures. If that fails, the untouched file is used.
+- PowerPoint: each slide is read on its own, to number it. Shapes are sorted from top to bottom first.
+- Excel: each sheet is `## Name` and a table. Empty rows and columns are dropped, the first row left is the heading, and
+  hidden sheets are marked `(hidden)`. Percentages, money and leading zeros are shown as in Excel, but never rounded.
+  Formulas show the value that was last saved. If calamine cannot read a file, anydoc does, which leaves out hidden parts.
 - CSV: a `sep=;` line wins, otherwise the separator (`,` `;` tab `|`) that gives the most even columns.
-- `fixes.py` depends on MarkItDown internals: the private class `_CustomMarkdownify` and the headings
-  `## Content` and `## File: `. Run all tests after updating MarkItDown.
-- PDFs: `liteparse` finds spaces, headings, lists and tables. MarkItDown's own converter glues words together when any
-  page has a table, so it only gets a try when liteparse fails. Tables with merged headings come as HTML, which the
-  viewer hides, so `plain_tables` turns them into Markdown. Keep OCR off: it can use models from the internet.
+- `finish` in `office.rs` removes marks for links inside a document, empty headings of tables, and empty lines in lists.
+- Pictures are not in `DOCUMENTS`, because a folder can have thousands of photos. They work when picked directly.
 
 ### Converting in the window
 
@@ -96,7 +101,7 @@ list changes  <- Progress (found, started, reading, done, failed) <- Event <- on
   said in the Windows dialog.
 - A single converted file opens by itself. Converting a file again replaces the old one when it finishes.
 - The line below the heading counts the files. Each file has its own bar while it is read: it slides while
-  the helper works, and fills when the helper sends a `percent`. Nothing sends one now, but reading scans will.
+  the helper works, and fills when the helper sends a `percent`, which it does for scans.
 - Very long documents are cut in the viewer only. Copy and Save always use the whole text.
 
 ### The MCP server
@@ -156,15 +161,17 @@ NSIS, for the current user only. `hooks.nsh` calls our own program, which then o
 
 | Limit | Value | Where |
 | --- | --- | --- |
-| Files in one batch | 1,000 | `batch.py` |
-| Looking through folders | 20 s for a batch, 10 s for `find_files` | `batch.py`, `search.py` |
+| Files in one batch | 1,000 | `batch.rs` |
+| Looking through folders | 20 s for a batch, 10 s for `find_files` | `batch.rs`, `search.rs` |
 | Silence before a file is skipped | 10 min | `helper.rs` |
-| PDF size, one part inside a zip, Word or EPUB file | 512 MB | `convert.py` |
-| Everything inside a zip, Word or EPUB file | 1 GB | `convert.py` |
-| Zip bomb, all of these and Excel and PowerPoint | one part over 10 MB and 100 times its packed size | `convert.py` |
-| One part for an AI app | 60,000 characters | `server.py` |
-| MCP requests at once, results kept | 4, 4 | `server.py` |
-| `find_files` results | 50 | `search.py` |
+| One file, one part inside a zip or Office file | 512 MB | `convert.rs`, `archive.rs` |
+| Everything inside a zip or Office file | 1 GB | `archive.rs` |
+| Zip bomb | one part over 10 MB and 100 times its packed size | `archive.rs` |
+| Zip files inside each other | 3 | `archive.rs` |
+| Picture | 200 million pixels | `pdf.rs` |
+| One part for an AI app | 60,000 characters | `server.rs` |
+| MCP requests at once, results kept | 4, 4 | `server.rs` |
+| `find_files` results | 50 | `search.rs` |
 | Shown in the viewer | 60,000 characters formatted, 200,000 as Markdown | `viewer.tsx` |
 | Waiting for the `claude` command | 30 s | `ai_apps.rs` |
 
@@ -174,30 +181,33 @@ Run from the project folder, in PowerShell.
 
 ```powershell
 npm install
-npm run helper                                 # pack helper/ into src-tauri/helper
+npm run helper                                 # build helper/ into src-tauri/helper
 npm run tauri dev                              # run the app
 npx tauri build --debug --no-bundle            # quick test build: src-tauri/target/debug/2md.exe
 npm run tauri build                            # installer: src-tauri/target/release/bundle/nsis/
 
-helper\.venv\Scripts\python -m pytest helper\tests
+cargo test --profile quick --manifest-path helper\Cargo.toml
+python helper\tests\stress\files.py src-tauri\helper\2md-helper.exe FOLDER_WITH_DOCUMENTS 400
+python helper\tests\stress\server.py src-tauri\helper\2md-helper.exe helper\tests\files
 cargo test --lib --manifest-path src-tauri\Cargo.toml
 npx tsc --noEmit
 
-helper\.venv\Scripts\python helper\run.py convert FILE    # one file, straight from the source
+src-tauri\helper\2md-helper.exe convert FILE            # one file
+npm run licenses                               # after changing a library
 ```
 
-- `npm run helper` creates `helper/.venv` when it is missing. Run it before the first Rust build, because
-  Tauri needs `src-tauri/helper` to exist, and **again after every change in `helper/`**. Otherwise the
-  app keeps using the old converter.
-- Pytest runs the Python source, not the packed program.
-- New Python package: add it to `helper/requirements.in`, install it in the venv, update
-  `helper/requirements.txt`, then run `npm run helper`, which also collects the licence texts.
+- `npm run helper` downloads the models, ONNX Runtime and PDFium once, and checks their fingerprints. Run it before the
+  first build of the app, because Tauri needs `src-tauri/helper` to exist, and **again after every change in `helper/`**.
+- The tests use the libraries and models in `src-tauri/helper`. The profile `quick` links in half a minute, `release` in
+  about three.
+- `ort` must stay on the version that `oar-ocr` was written for, and `liteparse` is pinned: a new one can change what
+  comes out. After updating one, compare the results of many real documents.
+- The stress tests need Python, but nothing that is shipped does.
 
 ## Rules that must not break
 
 ### Privacy and safety
-- Files stay on the computer. Never add a converter that contacts the internet. MarkItDown's audio,
-  YouTube and Azure extras are left out for this reason.
+- Files stay on the computer. Never add a converter that contacts the internet.
 - The MCP server never reads private places (`is_private`), and answers the same whether a private file exists or not. Every
   path goes through `check_allowed`, which follows links first. Network paths are compared as text before
   anything touches them. Folder walks skip junctions. Any change here needs tests that try to get out.
@@ -216,13 +226,11 @@ helper\.venv\Scripts\python helper\run.py convert FILE    # one file, straight f
 - Claude Desktop has used three locations. See `desktop_folders` for the order.
 
 ### Converting
-- Values must stay exact: leading zeros, long ID numbers, amounts, the text "NA". This is why Excel does
-  not go through pandas.
+- Values must stay exact: leading zeros, long ID numbers, amounts, the text "NA".
 - One bad file never stops the others.
-- Raise `HelperError` for problems. Its text is shown to users and AI apps, so use plain words, say what
-  to do, and leave out tracebacks and the file name (the list already shows it).
+- Return a `Problem`. Its text is shown to users and AI apps, so use plain words, say what to do, and leave out technical
+  details and the file name (the list already shows it).
 - Nothing but results may reach stdout in `batch` and `mcp`.
-- Import MarkItDown only when it is needed. It is slow to load, and the MCP server must answer at once.
 
 ### Window
 - For people who are not technical: simple words, one clear main action, no jargon.
@@ -241,8 +249,8 @@ helper\.venv\Scripts\python helper\run.py convert FILE    # one file, straight f
 ## How to add things
 
 **A file type**
-1. Make it work in `convert.py`, or write a converter and register it in `_create`. Text types go in `TEXT`.
-2. Add it to `DOCUMENTS` in `search.py`. Otherwise it only works when picked directly, and folders skip it.
+1. Add it to `convert_bytes` in `convert.rs`.
+2. Add it to `DOCUMENTS` in `search.rs`. Otherwise it only works when picked directly, and folders skip it.
    This is the case for `.log` today.
 3. Name it in the description of `convert_to_markdown` and, if people would look for it, in `DropScreen`.
 4. Add a test, then run `npm run helper`.
@@ -261,11 +269,11 @@ visible on a dark taskbar.
 **Pictures in the README** (`docs/images/`): take them again when the window changes, with made-up files only.
 
 **A new version:** change the number in `package.json`, `tauri.conf.json`, `Cargo.toml` and
-`helper/twomd_helper/__init__.py`. Then add it at the top of `CHANGELOG.md`, which people read under Settings.
+`helper/Cargo.toml`. Then add it at the top of `CHANGELOG.md`, which people read under Settings.
 
 ## Windows traps we already hit
 
-- A thread waiting in a read on stdin blocks other threads from loading DLLs. `batch.py` uses
+- A thread waiting in a read on stdin blocks other threads from loading DLLs. `batch.rs` uses
   `PeekNamedPipe` to notice that the app has closed.
 - `os.walk` follows junctions, even with `followlinks=False`.
 - `fs::copy` also copies the hidden and read-only flags, which made later backups fail.
@@ -273,7 +281,9 @@ visible on a dark taskbar.
   user profile.
 - Installing an update removes the old version first, which disconnects every app. `--disconnect-all`
   writes `reconnect.json`, and the installer then runs `--reconnect`.
-- PyInstaller uses a folder (`--onedir`), because a single file starts slowly and alarms antivirus programs.
+- A program that needs `msvcp140.dll` does not start on a computer without Visual C++, so `npm run helper` copies it along.
+- Windows does not replace a program that runs, but it can be renamed. `npm run tauri` does that with the helper of a
+  test build, which an AI app may be using.
 
 ## Testing the real window
 
@@ -338,5 +348,5 @@ Core features come first, the new window last.
 
 ## Licences
 
-MarkItDown is MIT and liteparse is Apache 2.0. Keep `LICENSES/` complete, and do not use the names or logos of Microsoft or Anthropic
+`npm run licenses` gathers the texts of all libraries. Keep `LICENSES/` complete, and do not use the names or logos of Microsoft or Anthropic
 as if this were their product.

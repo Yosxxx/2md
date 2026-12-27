@@ -13,8 +13,9 @@ Turn documents into Markdown, for you and for your AI apps.
   Works with Claude Desktop, Claude Code, Codex, Antigravity, VS Code (GitHub Copilot) and Cursor. Other
   apps that support MCP can use the manual setup shown in the window.
 
-PDFs are read by [liteparse](https://github.com/run-llama/liteparse), and most other files by Microsoft's
-[MarkItDown](https://github.com/microsoft/markitdown). This project is not made by or connected to
+PDFs are read by [liteparse](https://github.com/run-llama/liteparse), Office files by
+[anydoc](https://github.com/firecrawl/anydoc) and [calamine](https://github.com/tafia/calamine), and scans by
+[PP-OCR](https://github.com/PaddlePaddle/PaddleOCR). This project is not made by or connected to
 Microsoft or Anthropic.
 
 ## How it fits together
@@ -23,10 +24,9 @@ Microsoft or Anthropic.
 | --- | --- |
 | `src/` | The window (React, Tailwind, shadcn/ui) |
 | `src-tauri/` | The app around it (Rust): files, settings, connecting AI apps, installer |
-| `helper/` | A small Python program with MarkItDown and the MCP server |
+| `helper/` | The converter and the MCP server (Rust) |
 
-The installer contains the helper as a ready-made program, so people do not need Python. AI apps
-start it by themselves, so the window does not have to be open.
+AI apps start the helper by themselves, so the window does not have to be open.
 
 ## What AI apps get
 
@@ -42,15 +42,15 @@ Two tools, on the MCP server `2md-desktop`:
 - Only files on this computer. Web links are refused.
 - The text an AI app reads is sent to that app. Files you convert in the window are not sent anywhere.
 
-Scans, images, audio and video are not supported yet.
+Scans and pictures are read on this computer too. Audio and video are not supported.
 
 ## Build it
 
-You need Windows, Python 3.12, Node, Rust and the Visual Studio C++ build tools.
+You need Windows, Node, Rust and the Visual Studio C++ build tools.
 
 ```powershell
 npm install
-npm run helper        # packs the Python helper, run again after changing helper/
+npm run helper        # builds the converter, run again after changing helper/
 npm run tauri dev     # run the app
 npm run tauri build   # make the installer
 ```
@@ -60,7 +60,7 @@ The installer ends up in `src-tauri/target/release/bundle/nsis/`.
 ## Test it
 
 ```powershell
-helper\.venv\Scripts\python -m pytest helper\tests
+cargo test --profile quick --manifest-path helper\Cargo.toml
 cargo test --manifest-path src-tauri\Cargo.toml
 ```
 
