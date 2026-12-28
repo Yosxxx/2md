@@ -26,6 +26,21 @@ needs no administrator. It is not signed yet, so Windows may show a warning: see
 
 To remove 2md, use Installed apps in the settings of Windows. That also disconnects your AI apps.
 
+## What it can turn into Markdown
+
+| Kind | Files |
+| --- | --- |
+| PDF | `.pdf`, also scans |
+| Text documents | Word (`.docx`, `.docm`, `.doc`), `.odt`, `.rtf`, `.epub` |
+| Presentations | PowerPoint (`.pptx`, `.pptm`, `.ppsx`, `.ppt`), `.odp` |
+| Tables | Excel (`.xlsx`, `.xlsm`, `.xlsb`, `.xls`), `.ods`, `.csv`, `.tsv` |
+| Pictures with text | `.png`, `.jpg`, `.tif`, `.bmp`, `.gif`, `.webp` |
+| Web pages and email | `.html`, and Outlook emails (`.msg`) |
+| Others | Jupyter notebooks (`.ipynb`), `.zip` with any of these inside, and plain text such as `.txt`, `.json` and `.xml` |
+
+Scans and pictures are read on this computer too, in Latin letters, Chinese and Japanese. Audio, video and handwriting are
+not supported.
+
 ## How it fits together
 
 | Folder | What it does |
@@ -43,14 +58,12 @@ Two tools, on the MCP server `2md-desktop`:
 - `find_files` lists documents in your user folder and on other drives, newest first.
 - `convert_to_markdown` returns one document as Markdown. Long documents come in parts.
 
-## What they can read
+## What AI apps can read
 
 - All documents in your user folder and on other drives, so only connect AI apps you trust.
 - Not hidden folders, AppData (where browsers keep passwords), Windows and program folders, or network drives.
 - Only files on this computer. Web links are refused.
 - The text an AI app reads is sent to that app. Files you convert in the window are not sent anywhere.
-
-Scans and pictures are read on this computer too. Audio and video are not supported.
 
 ## Build it
 
@@ -84,9 +97,9 @@ real settings of any AI app.
 
 ## Code signing policy
 
-Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by
-[SignPath Foundation](https://signpath.org). 2md is not accepted yet, so the installers are not signed. The
-[whole policy](docs/code-signing-policy.md) says who approves a version, what is signed, and what 2md does with your data.
+The installers are not signed. Every one since 0.4.2 is made by [GitHub](.github/workflows/installer.yml) from the public code.
+The [whole policy](docs/code-signing-policy.md) says who approves a version, what would be signed, and what 2md does with
+your data.
 
 ## Licence
 

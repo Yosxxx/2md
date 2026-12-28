@@ -16,6 +16,7 @@ helper/       converter: Rust. liteparse, anydoc, calamine, htmd, PP-OCR, rmcp
   ^ starts 2md-helper.exe mcp
 AI apps       Claude Desktop, Claude Code, Codex, Antigravity, VS Code (Copilot), Cursor
 installer/    2md.nsi, for NSIS
+.github/      tests and builds the installer on GitHub
 ```
 
 AI apps start the helper themselves, so the window does not have to be open. The app and the MCP server
@@ -45,13 +46,18 @@ share no settings: the server decides by itself which files it may read (`access
 | `app/src/ai_apps.rs` | Finds AI apps, adds and removes our entry in their settings |
 | `app/src/helper.rs` | Runs `batch`, restarts after a crash, cancels |
 | `app/src/results.rs` | Saves converted text without overwriting |
+| `app/src/main.rs` | Start of the app, and the steps that the installer asks for |
+| `app/src/files.rs` | Writing a file in one step, and reading JSON |
+| `app/src/private.rs` | `hide_user`: never show the name of the user folder |
 | `app/src/dirs.rs` | Every folder the app touches, and the `TWOMD_HOME` override |
 | `app/src/preferences.rs` | Theme, and list or tiles. Kept in `~\.2md\window.json` |
 | `app/src/driven.rs` | Only in test builds: drops files on the window |
 | `app/src/system.rs` | Questions for Windows: size of text, and whether the app is open already |
-| `app/assets/` | Fonts, icons and pictures. All of them end up inside the program |
+| `app/assets/`, `app/src/assets.rs` | Fonts, icons and pictures. All of them end up inside the program |
 | `installer/2md.nsi` | Installer: stop the helper, disconnect, reconnect |
 | `installer/signpath/` | What SignPath may sign. Has to be pasted there after a change |
+| `.github/workflows/installer.yml` | Tests, builds and checks the installer. A tag makes a draft of a release |
+| `docs/` | Pictures for the README, and the code signing policy |
 | `CHANGELOG.md`, `app/src/changelog.rs` | What is new, shown under Settings |
 
 ## How it works
@@ -81,7 +87,7 @@ Good to know:
   Formulas show the value that was last saved. If calamine cannot read a file, anydoc does, which leaves out hidden parts.
 - CSV: a `sep=;` line wins, otherwise the separator (`,` `;` tab `|`) that gives the most even columns.
 - `finish` in `office.rs` removes marks for links inside a document, empty headings of tables, and empty lines in lists.
-- Pictures are not in `DOCUMENTS`, because a folder can have thousands of photos. They work when picked directly.
+- Pictures, except TIFF, are not in `DOCUMENTS`, because a folder can have thousands of photos. They work when picked directly.
 
 ### Converting in the window
 
@@ -209,7 +215,9 @@ npm run licenses                               # after changing a library
   comes out. After updating one, compare the results of many real documents.
 - The stress tests need Python, but nothing that is shipped does.
 
-### Signing on GitHub
+### GitHub, and signing
+
+Signing is on hold: for now the user publishes versions that are not signed. It is ready, but not in use.
 
 `.github/workflows/installer.yml` tests every pull request and builds the installer. For a tag it also makes a draft of a
 release, which a person publishes. With the variable `SIGNPATH_ORGANIZATION_ID` and the secret `SIGNPATH_API_TOKEN`, SignPath
@@ -218,7 +226,8 @@ them (`TWOMD_SIGNED`). A person approves both in SignPath.
 
 What [SignPath Foundation](https://signpath.org/terms) asks: only sign our own programs, never libraries of others; every
 program has the product name `2md` and the version; the README and every release link to the "Code signing policy"; everything
-in the app is open source; two-factor sign-in for everyone.
+in the app is open source; two-factor sign-in for everyone. The policy also has to say "Free code signing provided by
+SignPath.io, certificate by SignPath Foundation". Put that back when applying.
 
 ## Rules that must not break
 
@@ -230,7 +239,7 @@ in the app is open source; two-factor sign-in for everyone.
 - MCP tools only read. They never write files.
 - Documents are untrusted: the viewer skips HTML, does not open links and does not load pictures.
 
-- Never show the name of the user folder: people share pictures of their screen. Use `hideUser`. Copied text keeps it.
+- Never show the name of the user folder: people share pictures of their screen. Use `hide_user`. Copied text keeps it.
 - Builds to share are made with `npm run installer`. It keeps the name of the user folder on this computer out of the
   program, and stops when it finds it. `cargo build` does not. It also refuses a build with the feature `driver`, which
   lets other programs control the window.
@@ -267,7 +276,7 @@ in the app is open source; two-factor sign-in for everyone.
 
 GPUI is not a browser. What we already found:
 - Fonts: letters are not moved closer together unless `features()` says so. There is no space between letters, so
-  headings use copies of Geist with other widths (`2md Tight`, `2md Caps`). DirectWrite reads words like "Wide" in the
+  headings use copies of Geist with other widths (`2md Tight`, `2md Tighter`, `2md Caps`, `2md Code`). DirectWrite reads words like "Wide" in the
   name of a font as a width, and then does not find it.
 - Shadows are also drawn below the box, and show through the glass. That is why the ring is its own element.
 - Pictures are smoothed together with what is next to them in memory. A stretched picture needs its edges outside of
@@ -282,7 +291,7 @@ GPUI is not a browser. What we already found:
 1. Add it to `convert_bytes` in `convert.rs`.
 2. Add it to `DOCUMENTS` in `search.rs`. Otherwise it only works when picked directly, and folders skip it.
    This is the case for `.log` today.
-3. Name it in the description of `convert_to_markdown` and, if people would look for it, in `drop_screen`.
+3. Name it in the README, in the description of `convert_to_markdown` and, if people would look for it, in `drop_screen`.
 4. Add a test, then run `npm run helper`.
 
 **An AI app:** add it to `find_others` in `ai_apps.rs`. `Found::json` is enough when the app has an `mcpServers`
@@ -366,21 +375,23 @@ Every version goes through the same steps, and then the next one starts:
 1. 0.2.0, done: PDFs with liteparse, and nothing to set up before AI apps can read documents.
 2. 0.3.0, done: the converter in Rust. Better Word, PowerPoint and Excel, and reading scans. The last version with Tauri.
 3. 0.4.0, done: the window in GPUI, without Tauri. It looks the same as before.
-4. 0.4.1: the tests for 1.0.0, and what they found.
-5. 0.4.2: open source, and built on GitHub, ready to be signed.
-6. 1.0.0: a signed installer. Everything else is tested.
+4. 0.4.1, done: thorough tests, and what they found.
+5. 0.4.2, done: open source, built on GitHub, and the first published release.
+
+The user decided to stay on 0.4.2. Next are 0.4.3 for fixes, or 0.5.0 for new features. 1.0.0, with a signed installer, is on
+hold until the user brings it up.
 
 ## Not done yet
 
 - PDFs: about 1 in 20 tables comes out split or in the wrong place, and small headings can be missed (60 generated reports:
   81 of 85 tables, 153 of 179 headings).
 - Audio and video. Handwriting, and scans in languages that PP-OCR does not know, such as Korean, Russian and Arabic.
-- The installer is not signed, so Windows may show a warning. Everything is
-  ready for SignPath, but the user has to apply there, and 2md needs a published release first.
+- The installer is not signed, so Windows may show a warning. That is on hold, see the plan.
+- The step that makes a draft of a release was repaired after 0.4.2 and has not run since. Look at it with the next tag.
 - Real chats were only tried in Claude Code. Cursor's settings location is not confirmed by its own documentation.
 - No real screen reader was tried. Plain texts and headings have no name in what Windows tells it.
-- Settings shows the version and `CHANGELOG.md`, but cannot look for a newer version: there is no place yet where
-  versions are published.
+- Settings shows the version and `CHANGELOG.md`, but cannot look for a newer version. They are published on
+  [GitHub](https://github.com/Yosxxx/2md/releases).
 - Windows only.
 - PDF tools such as merge and split are an idea for later, after the main app is solid.
 
