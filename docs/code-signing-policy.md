@@ -1,9 +1,8 @@
 # Code signing policy
 
-Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by
-[SignPath Foundation](https://signpath.org).
-
-> 2md has not been accepted yet. Until then, the installers are not signed, and Windows may show a warning.
+> The installers are not signed yet, so Windows may show a warning. 2md has not applied for a certificate. This page says how
+> signing works once it has one, from [SignPath Foundation](https://signpath.org) through
+> [SignPath.io](https://about.signpath.io).
 
 ## What is signed
 
